@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../context/I18nContext";
 import Modal from "./Modal";
 import Fade from "./Fade";
-import { IconBolt, IconNetwork, IconStore, IconSync, IconUpdate } from "./icons";
+import { IconBolt, IconNetwork, IconStore, IconUpdate } from "./icons";
 import {
   flushDns,
   getUpdateStatus,
@@ -21,10 +21,11 @@ interface ConfirmState {
 }
 
 interface Props {
-  onOpenSync: () => void;
+  /** Hides the internal title when the panel is used inside a page. */
+  embedded?: boolean;
 }
 
-export default function SystemOptPanel({ onOpenSync }: Props) {
+export default function SystemOptPanel({ embedded = false }: Props) {
   const { t } = useI18n();
 
   const [status, setStatus] = useState<UpdateStatus | null>(null);
@@ -121,28 +122,14 @@ export default function SystemOptPanel({ onOpenSync }: Props) {
 
   return (
     <div className="sysopt-panel">
-      <div className="sysopt-header">
-        <h3>{t("sysopt.title")}</h3>
-        <p>{t("sysopt.desc")}</p>
-      </div>
+      {!embedded && (
+        <div className="sysopt-header">
+          <h3>{t("sysopt.title")}</h3>
+          <p>{t("sysopt.desc")}</p>
+        </div>
+      )}
 
       <div className="sysopt-cards">
-        <section className="sysopt-card">
-          <div className="sysopt-card-head">
-            <span className="sysopt-icon"><IconSync size={20} /></span>
-            <div className="sysopt-card-title">
-              <strong>
-                {t("sysopt.sync.title")}
-                <span className="sysopt-badge">{t("sysopt.sync.badge")}</span>
-              </strong>
-              <span>{t("sysopt.sync.desc")}</span>
-            </div>
-            <button className="btn small primary" disabled={busy !== null} onClick={onOpenSync}>
-              {t("sysopt.sync.btn")}
-            </button>
-          </div>
-        </section>
-
         <section className="sysopt-card">
           <div className="sysopt-card-head">
             <span className="sysopt-icon"><IconUpdate size={20} /></span>

@@ -1,0 +1,178 @@
+/* ==========================================================================
+   "初见" — default skin. Only a quiet refinement of the existing interface:
+   a calmer menu bar, a slimmer rail, smaller icons and flatter cards.
+   No palette is declared here so light / dark / custom themes keep working.
+   ========================================================================== */
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 34px;
+  padding: 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.menubar-button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 5px;
+  color: var(--text-sec);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.menubar-controls {
+  gap: 8px;
+}
+
+/* --- Slender rail -------------------------------------------------------- */
+
+.sidebar {
+  width: 168px;
+  padding: 10px 8px;
+  gap: 2px;
+  overflow: hidden;
+  background: var(--surface);
+  border-right: 1px solid var(--border-light);
+  transition: width 0.18s ease, padding 0.18s ease;
+}
+
+.deck-brand {
+  gap: 9px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 6px 12px;
+}
+
+/* The brand must stay on one line while the rail animates; clipping is enough
+   to hide it in the collapsed state, so no text reflow flicker. */
+.deck-brand-text {
+  flex: 1;
+  overflow: hidden;
+}
+
+.deck-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #ffffff;
+  background: var(--primary);
+  background-image: none;
+  box-shadow: none;
+}
+
+.deck-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.deck-brand-text strong {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* The tagline is decorative; hiding it keeps the rail quiet. */
+.deck-brand-text em {
+  display: none;
+}
+
+.sidebar-nav {
+  gap: 1px;
+}
+
+.sidebar-item {
+  height: 38px;
+  padding: 0 8px;
+  gap: 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-sec);
+}
+
+.sidebar-item:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.sidebar-item.active {
+  background: var(--surface-alt);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.sidebar-item-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.sidebar-item:hover .sidebar-item-icon,
+.sidebar-item.active .sidebar-item-icon {
+  background: transparent;
+}
+
+.sidebar-item.active .sidebar-item-icon {
+  color: var(--primary);
+}
+
+.sidebar-footer {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-light);
+}
+
+.sidebar.collapsed {
+  width: 56px;
+  padding: 10px 6px;
+}
+
+/* --- Content ------------------------------------------------------------- */
+
+.app-content {
+  background: var(--bg);
+}
+
+.overview-page,
+.ws-page {
+  background: var(--bg);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--surface);
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-primary,
+.btn.primary {
+  background: var(--primary);
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-hero {
+  background: var(--surface);
+}
+
+.ov-btn,
+.ov-primary,
+.btn,
+.path-input,
+.search-input,
+.select {
+  border-radius: 6px;
+}

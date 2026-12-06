@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import en from "../i18n/locales/en.json";
+import ja from "../i18n/locales/ja.json";
+import ko from "../i18n/locales/ko.json";
 import zh from "../i18n/locales/zh.json";
 import type { Language } from "../types/settings";
 import { useSettings } from "./SettingsContext";
 
 type Table = Record<string, string>;
 
-const TABLES: Record<Language, Table> = { zh, en };
+const TABLES: Record<Language, Table> = { zh, en, ja, ko };
 
 export type TranslateParams = Record<string, string | number>;
 

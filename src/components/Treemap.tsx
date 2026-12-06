@@ -212,7 +212,7 @@ function Treemap({
                       width={Math.max(0, rect.w - 1)}
                       height={Math.max(0, rect.h - 1)}
                       rx={3}
-                      fill={color}
+                      style={{ fill: color }}
                       fillOpacity={0.88}
                     />
                     {label && (

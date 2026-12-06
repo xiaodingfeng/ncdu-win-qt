@@ -116,7 +116,7 @@ fn volume_space(root: &[u16]) -> (u64, u64) {
 
 /// Every local fixed or removable drive. Network and optical drives are
 /// skipped: USN is unavailable there and indexing them is slow and unreliable.
-fn local_volumes() -> Vec<VolumeInfo> {
+pub(crate) fn local_volumes() -> Vec<VolumeInfo> {
     let mask = unsafe { GetLogicalDrives() };
     let mut volumes = Vec::new();
     for offset in 0..26u32 {
@@ -208,7 +208,6 @@ pub(crate) fn target_volumes(app: &AppHandle, requested: Option<Vec<String>>) ->
 
 fn phase_name(phase: mft::MftPhase) -> &'static str {
     match phase {
-        mft::MftPhase::Enumerating => "enumerating",
         mft::MftPhase::ReadingMft => "readingMft",
         mft::MftPhase::BuildingTree => "buildingTree",
     }
@@ -1006,14 +1005,17 @@ fn run_search(
     }
 
     let key = format!(
-        "{}\u{1}{:?}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
+        "{}\u{1}{:?}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}\u{1}{:?}",
         request.query,
         request.scope,
         request.sort,
         request.asc,
         request.offset,
         request.limit,
-        request.case_sensitive
+        request.case_sensitive,
+        request.extensions,
+        request.min_size,
+        request.mtime_after
     );
     let mut version = String::new();
     for (volume, handle) in &selected {
@@ -1106,6 +1108,9 @@ pub async fn index_search(
     offset: Option<u32>,
     limit: Option<u32>,
     case_sensitive: Option<bool>,
+    extensions: Option<Vec<String>>,
+    min_size: Option<u64>,
+    mtime_after: Option<i64>,
 ) -> Result<search_query::SearchResponse, String> {
     let request = search_query::SearchRequest {
         query,
@@ -1115,6 +1120,14 @@ pub async fn index_search(
         offset: offset.unwrap_or(0) as usize,
         limit: limit.unwrap_or(200) as usize,
         case_sensitive: case_sensitive.unwrap_or(false),
+        extensions: extensions
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|value| !value.is_empty())
+            .collect(),
+        min_size,
+        mtime_after,
     };
     tauri::async_runtime::spawn_blocking(move || run_search(app, request))
         .await

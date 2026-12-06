@@ -97,6 +97,10 @@ export interface IndexSearchArgs {
   offset?: number;
   limit?: number;
   caseSensitive?: boolean;
+  /** Lowercase extensions (no dot); any match passes. */
+  extensions?: string[];
+  minSize?: number;
+  mtimeAfter?: number;
 }
 
 export interface IndexProgress {

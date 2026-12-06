@@ -1,0 +1,449 @@
+/* ==========================================================================
+   "幕帘" — no persistent navigation. A single typographic tile in the
+   top-left drops a full-screen index curtain with a search line.
+   Palette: paper-grey and ink, flat, square corners.
+   ========================================================================== */
+
+body {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-alt: #efefed;
+  --surface-deep: #e4e4e1;
+  --text: #111111;
+  --text-sec: #454545;
+  --text-muted: #8c8c88;
+  --primary: #1a1a1a;
+  --primary-hover: #333333;
+  --primary-soft: #efefed;
+  --accent: #1a1a1a;
+  --danger: #9e3f3a;
+  --warning: #7d5c24;
+  --success: #38634c;
+  --border: #dededa;
+  --border-light: #ebebe8;
+  --scrollbar-thumb: #cfcfca;
+  --scrollbar-thumb-hover: #b1b1ab;
+  --type-dir: #557673;
+  --type-doc: #5a6f88;
+  --type-image: #756a87;
+  --type-video: #8c6873;
+  --type-audio: #4f7561;
+  --type-archive: #857147;
+  --type-code: #4c737c;
+  --type-exec: #8c6a50;
+  --type-data: #5f6584;
+  --type-other: #7c7c78;
+}
+
+[data-theme="dark"] body {
+  --bg: #141414;
+  --surface: #1b1b1b;
+  --surface-alt: #242424;
+  --surface-deep: #2d2d2d;
+  --text: #ededed;
+  --text-sec: #c2c2c2;
+  --text-muted: #8a8a8a;
+  --primary: #ededed;
+  --primary-hover: #ffffff;
+  --primary-soft: #2a2a2a;
+  --accent: #ededed;
+  --danger: #c98c88;
+  --warning: #b89c6b;
+  --success: #88ad98;
+  --border: #2b2b2b;
+  --border-light: #232323;
+  --scrollbar-thumb: #363636;
+  --scrollbar-thumb-hover: #4c4c4c;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  background: var(--bg);
+}
+
+::selection {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.menubar-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+/* --- Curtain trigger ----------------------------------------------------- */
+
+.sidebar.skin-curtain {
+  position: fixed;
+  top: 44px;
+  left: 18px;
+  z-index: 35;
+  width: auto;
+  height: auto;
+  padding: 0;
+  display: block;
+  background: transparent;
+  border: 0;
+  transition: none;
+}
+
+/* The open index must clear the menu bar and every floating panel. */
+.sidebar.skin-curtain.open {
+  z-index: 200;
+}
+
+.curtain-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text-sec);
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.curtain-trigger:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.curtain-trigger-mark {
+  display: grid;
+  place-items: center;
+}
+
+.curtain-trigger-mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.curtain-trigger-text {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+}
+
+/* --- Full-screen index --------------------------------------------------- */
+
+.curtain-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 7vh 8vw 8vh;
+  background: color-mix(in srgb, var(--bg) 95%, transparent);
+  backdrop-filter: blur(5px);
+  animation: curtain-drop 0.22s ease both;
+}
+
+@keyframes curtain-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.curtain-panel {
+  width: min(760px, 100%);
+}
+
+.curtain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--text);
+}
+
+.curtain-kicker {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  color: var(--text-muted);
+}
+
+.curtain-close {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-sec);
+  cursor: pointer;
+}
+
+.curtain-close:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.curtain-search {
+  width: 100%;
+  height: 54px;
+  margin-top: 22px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 400;
+  outline: none;
+}
+
+.curtain-search::placeholder {
+  color: var(--text-muted);
+}
+
+.curtain-search:focus {
+  border-bottom-color: var(--text);
+}
+
+.curtain-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 18px;
+}
+
+.curtain-row {
+  display: grid;
+  grid-template-columns: 46px 26px minmax(0, 1fr) 10px;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-sec);
+  font-size: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.14s ease, padding 0.16s ease;
+}
+
+.curtain-row:hover {
+  color: var(--text);
+  padding-left: 6px;
+}
+
+.curtain-row.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.curtain-row-no {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.curtain-row-icon {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.curtain-row.active .curtain-row-icon {
+  color: var(--text);
+}
+
+.curtain-row-mark {
+  width: 7px;
+  height: 7px;
+  background: var(--text);
+  opacity: 0;
+}
+
+.curtain-row.active .curtain-row-mark {
+  opacity: 1;
+}
+
+.curtain-empty {
+  margin: 26px 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* --- Document stage ------------------------------------------------------ */
+
+.app-content {
+  padding-top: 50px;
+  background: var(--bg);
+}
+
+.page-slot.active {
+  width: 100%;
+  animation: curtain-page-in 0.24s ease both;
+}
+
+@keyframes curtain-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.overview-page,
+.ws-page {
+  padding: 34px 34px 34px;
+  gap: 16px;
+  background: var(--bg);
+}
+
+/* Editorial layout: wide lead block on the left, rules instead of card gaps. */
+@media (min-width: 1181px) {
+  .ov-grid-main {
+    grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  }
+
+  .ov-grid-bottom {
+    gap: 0 28px;
+  }
+
+  .ov-grid-bottom > .ov-card + .ov-card {
+    border-left: 1px solid var(--border);
+    padding-left: 24px;
+  }
+}
+
+.ov-hero {
+  border-top-width: 2px;
+}
+
+.ov-page-head,
+.ws-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-card-head h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ov-primary,
+.btn.primary {
+  border-radius: 0;
+  background: var(--primary);
+  background-image: none;
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.ov-btn,
+.btn {
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-sec);
+}
+
+.ov-btn:hover:not(:disabled),
+.btn:hover:not(:disabled) {
+  background: var(--surface-alt);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.path-input,
+.search-input,
+.select {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.path-input:focus,
+.search-input:focus {
+  border-bottom-color: var(--text);
+  background: transparent;
+}
+
+.scan-page,
+.scan-toolbar {
+  background: transparent;
+}
+
+.scan-toolbar {
+  border-bottom-color: var(--border);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 0;
+}

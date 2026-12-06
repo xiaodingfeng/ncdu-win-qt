@@ -6,9 +6,7 @@ import { useAppConfig } from "../context/AppConfigContext";
 import Fade from "./Fade";
 import Select from "./ui/Select";
 import { openPath } from "../lib/ops";
-
-const THEME_OPTIONS = ["system", "light", "dark", "custom"] as const;
-const LANGUAGE_OPTIONS = ["zh", "en"] as const;
+import { LANGUAGE_LABELS, LANGUAGE_OPTIONS } from "../i18n/shell";
 
 interface Item {
   label?: string;
@@ -17,12 +15,12 @@ interface Item {
 }
 
 interface Props {
-  onThemeCustomize: () => void;
   onAbout: () => void;
   onUpdate: () => void;
   onFeedback: () => void;
   onAiSettings: () => void;
   onAiQa: () => void;
+  onOpenSettings: () => void;
 }
 
 function emit(action: string) {
@@ -30,18 +28,17 @@ function emit(action: string) {
 }
 
 export default function MenuBar({
-  onThemeCustomize,
   onAbout,
   onUpdate,
   onFeedback,
   onAiSettings,
   onAiQa,
+  onOpenSettings,
 }: Props) {
   const { t } = useI18n();
   const { settings, update } = useSettings();
   const config = useAppConfig();
   const [active, setActive] = useState<string | null>(null);
-  const [themeOpen, setThemeOpen] = useState(false);
 
   const menus: { id: string; label: string; items: Item[] }[] = [
     {
@@ -49,10 +46,6 @@ export default function MenuBar({
       label: t("menu.file"),
       items: [
         { label: t("menu.file.open_folder"), action: () => emit("open") },
-        { label: t("menu.file.rescan"), action: () => emit("rescan") },
-        { label: t("menu.file.global_search"), action: () => emit("global-search") },
-        { separator: true },
-        { label: t("app_sync.menu"), action: () => emit("app-sync") },
         { separator: true },
         {
           label: t("menu.file.quit"),
@@ -63,21 +56,9 @@ export default function MenuBar({
       ],
     },
     {
-      id: "view",
-      label: t("menu.view"),
-      items: [
-        { label: t("menu.view.refresh"), action: () => emit("refresh") },
-        { label: t("menu.view.up"), action: () => emit("up") },
-        { label: t("menu.view.show_files"), action: () => emit("toggle-files") },
-        { separator: true },
-        { label: t("menu.theme.customize"), action: onThemeCustomize },
-      ],
-    },
-    {
       id: "ai",
       label: t("menu.ai"),
       items: [
-        { label: t("menu.ai.analyze_current"), action: () => emit("ai-analyze") },
         { label: t("menu.ai.qa"), action: onAiQa },
         { separator: true },
         { label: t("menu.ai.settings"), action: onAiSettings },
@@ -137,45 +118,25 @@ export default function MenuBar({
       ))}
       {settings && (
         <div className="menubar-controls">
-          <div className="menubar-item">
-            <button
-              className={`menubar-select ${themeOpen ? "active" : ""}`}
-              aria-label={t("menu.theme")}
-              title={t("menu.theme")}
-              onClick={() => setThemeOpen((value) => !value)}
-            >
-              {t(`theme.${settings.theme}`)}
-              <span className="menubar-caret">▾</span>
-            </button>
-            <Fade show={themeOpen}>
-              {themeOpen && (
-                <>
-                  <div className="menubar-overlay" onMouseDown={() => setThemeOpen(false)} />
-                  <div className="menu-dropdown theme-dropdown">
-                    {THEME_OPTIONS.map((mode) => (
-                      <button
-                        key={mode}
-                        className={`menu-entry ${settings.theme === mode ? "active" : ""}`}
-                        onClick={() => {
-                          setThemeOpen(false);
-                          update({ theme: mode });
-                          if (mode === "custom") onThemeCustomize();
-                        }}
-                      >
-                        {t(`theme.${mode}`)}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </Fade>
-          </div>
+          <button
+            className="menubar-theme"
+            title={t("settings.open")}
+            aria-label={t("settings.open")}
+            onClick={onOpenSettings}
+          >
+            <span className="menubar-theme-dot" aria-hidden />
+            <svg viewBox="0 0 24 24" width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="2.7" />
+              <circle cx="12" cy="12" r="6.1" />
+              <path d="M12 3.9v2M12 18.1v2M3.9 12h2M18.1 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" />
+            </svg>
+          </button>
           <Select
             value={settings.language}
             ariaLabel={t("menu.language")}
             options={LANGUAGE_OPTIONS.map((code) => ({
               value: code,
-              label: code === "zh" ? "简体中文" : "English",
+              label: LANGUAGE_LABELS[code],
             }))}
             onChange={(value) => update({ language: value as (typeof LANGUAGE_OPTIONS)[number] })}
           />

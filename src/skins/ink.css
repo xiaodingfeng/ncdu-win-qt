@@ -1,0 +1,351 @@
+/* ==========================================================================
+   "卡谱" — navigation is a stacked card deck pinned top-right. Tapping the
+   stack fans six index cards; choosing one files the page away.
+   Palette: pure ink and paper, square edges, no accent fills.
+   ========================================================================== */
+
+body {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-alt: #f5f5f3;
+  --surface-deep: #e9e9e6;
+  --text: #101010;
+  --text-sec: #555555;
+  --text-muted: #909090;
+  --primary: #111111;
+  --primary-hover: #000000;
+  --primary-soft: #efefef;
+  --accent: #111111;
+  --danger: #8f2f2a;
+  --warning: #78561c;
+  --success: #2f5942;
+  --border: #e2e2df;
+  --border-light: #efefec;
+  --scrollbar-thumb: #d0d0cc;
+  --scrollbar-thumb-hover: #adada8;
+  --type-dir: #56726f;
+  --type-doc: #586c85;
+  --type-image: #73677f;
+  --type-video: #88646e;
+  --type-audio: #506d5b;
+  --type-archive: #857046;
+  --type-code: #4e6f77;
+  --type-exec: #8a674c;
+  --type-data: #5e647f;
+  --type-other: #7a7a76;
+}
+
+[data-theme="dark"] body {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface-alt: #191919;
+  --surface-deep: #222222;
+  --text: #f0f0f0;
+  --text-sec: #b4b4b4;
+  --text-muted: #787878;
+  --primary: #eeeeee;
+  --primary-hover: #ffffff;
+  --primary-soft: #1d1d1d;
+  --accent: #eeeeee;
+  --danger: #d08d88;
+  --warning: #c2a774;
+  --success: #91b6a1;
+  --border: #242424;
+  --border-light: #1b1b1b;
+  --scrollbar-thumb: #303030;
+  --scrollbar-thumb-hover: #484848;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.app {
+  background: var(--bg);
+}
+
+::selection {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.menubar-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+/* --- Card deck ----------------------------------------------------------- */
+
+.sidebar.skin-deck {
+  position: fixed;
+  top: 46px;
+  right: 18px;
+  z-index: 35;
+  width: 190px;
+  height: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  background: transparent;
+  border: 0;
+  transition: none;
+}
+
+.deck-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: 138px;
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--text);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.deck-trigger-stack {
+  position: relative;
+  width: 22px;
+  height: 20px;
+  flex: none;
+}
+
+.deck-trigger-stack i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 13px;
+  border: 1px solid currentColor;
+  background: var(--surface);
+  transform: translate(-50%, -50%);
+}
+
+.deck-trigger-stack i:nth-child(1) {
+  transform: translate(-50%, -50%) translate(-3px, -3px);
+}
+
+.deck-trigger-stack i:nth-child(2) {
+  transform: translate(-50%, -50%) translate(-1.5px, -1.5px);
+}
+
+.deck-trigger-stack i:nth-child(3) {
+  background: var(--text);
+}
+
+.deck-trigger-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.deck-fan {
+  position: absolute;
+  top: 54px;
+  right: 0;
+  width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.deck-card {
+  display: grid;
+  grid-template-columns: 30px 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 10px;
+  border: 1px solid var(--text);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px);
+  transition: opacity 0.16s ease, transform 0.18s ease, background 0.14s ease, color 0.14s ease;
+  transition-delay: calc(var(--i) * 32ms);
+}
+
+.skin-deck.open .deck-card {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+}
+
+.skin-deck.open .deck-card:hover {
+  transform: translateX(-6px);
+}
+
+.deck-card-no {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.deck-card-icon {
+  display: grid;
+  place-items: center;
+  color: var(--text-sec);
+}
+
+.deck-card-label {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deck-card.active {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.deck-card.active .deck-card-no,
+.deck-card.active .deck-card-icon {
+  color: var(--bg);
+}
+
+/* --- Index stage --------------------------------------------------------- */
+
+.app-content {
+  padding: 14px 210px 16px 16px;
+  background: var(--bg);
+}
+
+.page-slot.active {
+  width: 100%;
+  margin: 0;
+  animation: deck-stamp 0.14s ease both;
+}
+
+@keyframes deck-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.006);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.overview-page,
+.ws-page {
+  padding: 14px 18px 22px;
+  gap: 12px;
+  background: transparent;
+}
+
+.ov-page-head,
+.ws-head {
+  padding-top: 12px;
+  border-top: 3px solid var(--text);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  background-image: none;
+  /* Offset shadow reads like a stacked index card. */
+  box-shadow: 4px 4px 0 color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.ov-hero {
+  border-top: 4px solid var(--text);
+}
+
+.ov-card-head h2 {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ov-primary,
+.btn.primary {
+  border-radius: 0;
+  background: var(--primary);
+  background-image: none;
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.ov-btn,
+.btn,
+.path-input,
+.search-input,
+.select {
+  border-radius: 0;
+}
+
+.scan-page,
+.scan-toolbar {
+  background: transparent;
+}
+
+.scan-toolbar {
+  border-bottom-color: var(--border);
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}

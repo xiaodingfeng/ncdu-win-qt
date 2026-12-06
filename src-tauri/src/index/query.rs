@@ -26,6 +26,10 @@ pub struct SearchRequest {
     pub(crate) offset: usize,
     pub(crate) limit: usize,
     pub(crate) case_sensitive: bool,
+    /// Lowercase extensions without the dot; an entry matches any of them.
+    pub(crate) extensions: Vec<String>,
+    pub(crate) min_size: Option<u64>,
+    pub(crate) mtime_after: Option<i64>,
 }
 
 impl Default for SearchRequest {
@@ -38,6 +42,9 @@ impl Default for SearchRequest {
             offset: 0,
             limit: 200,
             case_sensitive: false,
+            extensions: Vec::new(),
+            min_size: None,
+            mtime_after: None,
         }
     }
 }
@@ -189,7 +196,15 @@ pub(crate) fn search_with_cancel(
         has_more: false,
         error,
     };
-    if groups.is_empty() && scope.is_none() {
+    let extension_ids: Vec<u16> = request
+        .extensions
+        .iter()
+        .filter_map(|value| index.ext_id(value.trim().trim_start_matches('.')))
+        .collect();
+    let has_filters = !request.extensions.is_empty()
+        || request.min_size.is_some()
+        || request.mtime_after.is_some();
+    if groups.is_empty() && scope.is_none() && !has_filters {
         return empty(parse_error, 0);
     }
 
@@ -214,6 +229,26 @@ pub(crate) fn search_with_cancel(
                 if !matched {
                     return false;
                 }
+            }
+        }
+        // Click-to-filter chips are independent AND constraints on top of the
+        // typed query, so users never have to write ext:/size:/dm: syntax.
+        if !request.extensions.is_empty() {
+            let Some(entry_ext) = index.ext_ids.get(idx as usize).copied() else {
+                return false;
+            };
+            if !extension_ids.contains(&entry_ext) {
+                return false;
+            }
+        }
+        if let Some(min) = request.min_size {
+            if index.sizes[idx as usize] < min {
+                return false;
+            }
+        }
+        if let Some(after) = request.mtime_after {
+            if (index.mtimes[idx as usize] as i64) < after {
+                return false;
             }
         }
         matches_entry(index, idx, &groups)

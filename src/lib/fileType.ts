@@ -35,6 +35,17 @@ export function typeKey(entry: NodeEntry): string {
   return GROUPS.find((group) => group.ext.includes(ext))?.key ?? "other";
 }
 
+/** Extensions (without the leading dot) for a category, used to build search filters. */
+export function categoryExtensions(category: string): string[] {
+  const group = GROUPS.find((item) => item.key === category);
+  return group ? group.ext.map((ext) => ext.replace(/^\./, "")) : [];
+}
+
+/** Every extension the categoriser knows about; used for the "other" bucket. */
+export function knownExtensions(): string[] {
+  return [...new Set(GROUPS.flatMap((group) => group.ext.map((ext) => ext.replace(/^\./, ""))))];
+}
+
 /** CSS custom property holding the type colour. */
 export function typeVar(entry: NodeEntry): string {
   if (entry.kind === "directory" || entry.kind === "drive") return "--type-dir";

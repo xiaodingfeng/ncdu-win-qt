@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, GENERIC_READ, HANDLE, ERROR_HANDLE_EOF,
+    CloseHandle, GetLastError, GENERIC_READ, HANDLE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, GetVolumeInformationW, ReadFile, SetFilePointerEx, FILE_FLAG_BACKUP_SEMANTICS,
@@ -46,7 +46,6 @@ const fn ctl_code(device: u32, function: u32, method: u32, access: u32) -> u32 {
 
 const FSCTL_GET_NTFS_VOLUME_DATA: u32 = ctl_code(FILE_DEVICE_FILE_SYSTEM, 25, METHOD_BUFFERED, 0);
 const FSCTL_QUERY_USN_JOURNAL: u32 = ctl_code(FILE_DEVICE_FILE_SYSTEM, 61, METHOD_BUFFERED, 0);
-const FSCTL_ENUM_USN_DATA: u32 = ctl_code(FILE_DEVICE_FILE_SYSTEM, 44, METHOD_NEITHER, FILE_ANY_ACCESS);
 const FSCTL_READ_USN_JOURNAL: u32 = ctl_code(FILE_DEVICE_FILE_SYSTEM, 46, METHOD_NEITHER, FILE_ANY_ACCESS);
 
 #[repr(C)]
@@ -80,16 +79,8 @@ struct UsnJournalData {
     allocation_delta: u64,
 }
 
-#[repr(C)]
-struct MftEnumData {
-    start_file_reference_number: u64,
-    low_usn: i64,
-    high_usn: i64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MftPhase {
-    Enumerating,
     ReadingMft,
     BuildingTree,
 }
@@ -273,66 +264,6 @@ fn i64_at(data: &[u8], offset: usize) -> Option<i64> {
 
 fn u64_at(data: &[u8], offset: usize) -> Option<u64> {
     Some(u64::from_le_bytes(data.get(offset..offset + 8)?.try_into().ok()?))
-}
-
-struct UsnEntry {
-    file_ref: u64,
-    parent_ref: u64,
-    name: String,
-    attributes: u32,
-}
-
-fn parse_usn_record(data: &[u8], offset: usize, end: usize) -> Option<(UsnEntry, usize)> {
-    if offset + 60 > end {
-        return None;
-    }
-    let record_length = u32_at(data, offset)? as usize;
-    if record_length < 60 || offset + record_length > end {
-        return None;
-    }
-    let major = u16_at(data, offset + 4)?;
-    if major != 2 {
-        return Some((
-            UsnEntry {
-                file_ref: 0,
-                parent_ref: 0,
-                name: String::new(),
-                attributes: 0,
-            },
-            record_length,
-        ));
-    }
-    let file_ref = u64_at(data, offset + 8)? & 0x0000_FFFF_FFFF_FFFF;
-    let parent_ref = u64_at(data, offset + 16)? & 0x0000_FFFF_FFFF_FFFF;
-    let attributes = u32_at(data, offset + 52)?;
-    let name_length = u16_at(data, offset + 56)? as usize;
-    let name_offset = u16_at(data, offset + 58)? as usize;
-    let name_start = offset + name_offset;
-    let name_end = name_start + name_length;
-    if name_end > offset + record_length || name_end > data.len() {
-        return Some((
-            UsnEntry {
-                file_ref,
-                parent_ref,
-                name: String::new(),
-                attributes,
-            },
-            record_length,
-        ));
-    }
-    let units: Vec<u16> = data[name_start..name_end]
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-        .collect();
-    Some((
-        UsnEntry {
-            file_ref,
-            parent_ref,
-            name: String::from_utf16_lossy(&units),
-            attributes,
-        },
-        record_length,
-    ))
 }
 
 fn apply_fixup(record: &mut [u8], bytes_per_sector: u32) -> bool {
@@ -851,87 +782,6 @@ fn read_mft_records(
     Ok((records, paths, record_number, truncated))
 }
 
-/// Enumerates the USN journal once and returns every named record.
-fn enumerate_volume(
-    handle: HANDLE,
-    next_usn: i64,
-    cancel: &AtomicBool,
-    low_memory: &dyn Fn() -> bool,
-    progress: &mut dyn FnMut(MftPhase, u64),
-) -> Result<(Vec<UsnEntry>, bool, bool), MftError> {
-    progress(MftPhase::Enumerating, 0);
-    let mut enum_data = MftEnumData {
-        start_file_reference_number: 0,
-        low_usn: 0,
-        high_usn: next_usn,
-    };
-    let mut buffer = vec![0u8; BUFFER_SIZE];
-    let mut entries: Vec<UsnEntry> = Vec::new();
-    let mut total_records = 0u64;
-    let mut low_memory_seen = false;
-    let mut truncated = false;
-
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(MftError::Cancelled);
-        }
-        if low_memory() {
-            low_memory_seen = true;
-            break;
-        }
-        let returned = unsafe {
-            ioctl(
-                handle,
-                FSCTL_ENUM_USN_DATA,
-                &enum_data as *const _ as *const core::ffi::c_void,
-                std::mem::size_of::<MftEnumData>() as u32,
-                buffer.as_mut_ptr() as *mut core::ffi::c_void,
-                buffer.len() as u32,
-            )
-        };
-        let returned = match returned {
-            Ok(returned) => returned as usize,
-            Err(ERROR_HANDLE_EOF) => break,
-            Err(err) => {
-                return Err(MftError::Failed(format!(
-                    "FSCTL_ENUM_USN_DATA failed (error {err})"
-                )))
-            }
-        };
-        if returned <= 8 {
-            break;
-        }
-        let mut offset = 8usize;
-        while offset < returned {
-            let Some((entry, length)) = parse_usn_record(&buffer, offset, returned) else {
-                break;
-            };
-            offset += length;
-            if entry.file_ref == 0 || entry.name.is_empty() {
-                continue;
-            }
-            total_records += 1;
-            if total_records > MAX_USN_RECORDS {
-                truncated = true;
-                break;
-            }
-            entries.push(entry);
-            if total_records % 100_000 == 0 {
-                progress(MftPhase::Enumerating, total_records);
-            }
-        }
-        if total_records > MAX_USN_RECORDS {
-            break;
-        }
-        enum_data.start_file_reference_number = u64_at(&buffer, 0).unwrap_or(u64::MAX);
-        if enum_data.start_file_reference_number == u64::MAX {
-            break;
-        }
-    }
-    progress(MftPhase::Enumerating, total_records);
-    Ok((entries, low_memory_seen, truncated))
-}
-
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct JournalSnapshot {
     pub(crate) journal_id: u64,
@@ -1103,11 +953,12 @@ pub(crate) struct VolumeIndexData {
     pub(crate) journal_id: u64,
     pub(crate) next_usn: i64,
     pub(crate) volume_serial: u64,
-    /// True when the USN enumeration hit `MAX_USN_RECORDS`.
+    /// Kept for status messages; the path-based build no longer has a USN cap.
     pub(crate) truncated_records: bool,
 }
 
-/// Full-volume read used by the search index: every live entry plus the USN
+/// Full-volume read used by the search index: every live FILE_NAME path (hard
+/// links included, matching the analyzer's per-path accounting) plus the USN
 /// position needed for incremental updates afterwards.
 pub(crate) fn collect_volume_entries(
     root: &Path,
@@ -1138,30 +989,24 @@ pub(crate) fn collect_volume_entries(
     }
 
     let journal = query_journal(&volume)?;
-    let (usn_entries, low_memory_seen, truncated_records) =
-        enumerate_volume(volume.handle, journal.next_usn, cancel, low_memory, progress)?;
-    if low_memory_seen {
-        return Err(MftError::Failed("low memory".to_string()));
-    }
-
-    let (records, _, _, truncated) =
+    let (records, paths, _, truncated) =
         read_mft_records(volume.handle, &volume_data, cancel, low_memory, progress)?;
     if truncated {
         return Err(MftError::Failed("low memory".to_string()));
     }
 
     progress(MftPhase::BuildingTree, 0);
-    let mut entries = Vec::with_capacity(usn_entries.len());
-    for entry in usn_entries {
-        if entry.file_ref == 5 {
+    let mut entries = Vec::with_capacity(paths.len());
+    for path in paths {
+        if path.file_ref == 5 || path.parent_ref == 0 || path.name.is_empty() {
             continue;
         }
-        let (size, mtime) = records.get(&entry.file_ref).copied().unwrap_or((0, 0));
+        let (size, mtime) = records.get(&path.file_ref).copied().unwrap_or((0, 0));
         entries.push(VolumeEntry {
-            file_ref: entry.file_ref,
-            parent_ref: entry.parent_ref,
-            name: entry.name,
-            attributes: entry.attributes,
+            file_ref: path.file_ref,
+            parent_ref: path.parent_ref,
+            name: path.name,
+            attributes: path.attributes,
             size: size.max(0) as u64,
             mtime,
         });
@@ -1172,7 +1017,7 @@ pub(crate) fn collect_volume_entries(
         journal_id: journal.journal_id,
         next_usn: journal.next_usn,
         volume_serial: volume_data.volume_serial_number as u64,
-        truncated_records,
+        truncated_records: false,
     })
 }
 
@@ -1373,28 +1218,6 @@ mod tests {
         // length 3 clusters, offset +5; then length 2, offset -1.
         let runs = parse_data_runs(&[0x11, 0x03, 0x05, 0x11, 0x02, 0xFF, 0x00]);
         assert_eq!(runs, vec![(5, 3), (4, 2)]);
-    }
-
-    #[test]
-    fn usn_record_parser_reads_name_and_parent() {
-        let name: Vec<u16> = "hello.txt".encode_utf16().collect();
-        let mut record = vec![0u8; 60 + name.len() * 2];
-        let record_length = record.len() as u32;
-        record[0..4].copy_from_slice(&record_length.to_le_bytes());
-        record[4..6].copy_from_slice(&2u16.to_le_bytes());
-        record[8..16].copy_from_slice(&42u64.to_le_bytes());
-        record[16..24].copy_from_slice(&5u64.to_le_bytes());
-        record[52..56].copy_from_slice(&0u32.to_le_bytes());
-        record[56..58].copy_from_slice(&((name.len() * 2) as u16).to_le_bytes());
-        record[58..60].copy_from_slice(&60u16.to_le_bytes());
-        for (index, unit) in name.iter().enumerate() {
-            record[60 + index * 2..62 + index * 2].copy_from_slice(&unit.to_le_bytes());
-        }
-        let (entry, length) = parse_usn_record(&record, 0, record.len()).expect("record");
-        assert_eq!(length, record.len());
-        assert_eq!(entry.file_ref, 42);
-        assert_eq!(entry.parent_ref, 5);
-        assert_eq!(entry.name, "hello.txt");
     }
 
     fn node(

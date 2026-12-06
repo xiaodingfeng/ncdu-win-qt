@@ -8,6 +8,9 @@ pub(crate) const FLAG_DELETED: u8 = 0x80;
 
 const ATTRIBUTE_HIDDEN: u32 = 0x2;
 const ATTRIBUTE_DIRECTORY: u32 = 0x10;
+/// NTFS also flags directories with this bit in FILE_NAME entries; the
+/// analyzer's MFT reader uses the same pair.
+const ATTRIBUTE_DIRECTORY_NTFS: u32 = 0x1000_0000;
 const MAX_DEPTH: u32 = 512;
 
 /// Root of a volume in the USN journal is always file reference 5.
@@ -22,7 +25,7 @@ pub(crate) fn extension_of(name: &str) -> &str {
 
 pub(crate) fn flags_for(attributes: u32, name: &str) -> u8 {
     let mut flags = 0u8;
-    if attributes & ATTRIBUTE_DIRECTORY != 0 {
+    if attributes & (ATTRIBUTE_DIRECTORY | ATTRIBUTE_DIRECTORY_NTFS) != 0 {
         flags |= FLAG_DIRECTORY;
     }
     if attributes & ATTRIBUTE_HIDDEN != 0 || name.starts_with('.') || name.starts_with('$') {

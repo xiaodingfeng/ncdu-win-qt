@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
+import { useFadeVisible } from "./Fade";
 
 export interface MenuItem {
   label: string;
@@ -16,6 +18,8 @@ interface ContextMenuProps {
 }
 
 export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+  const fadeVisible = useFadeVisible();
+
   useEffect(() => {
     const close = () => onClose();
     const onKey = (event: KeyboardEvent) => {
@@ -36,8 +40,10 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
   const left = Math.min(x, window.innerWidth - width - 8);
   const top = Math.min(y, window.innerHeight - height - 8);
 
-  return (
-    <>
+  // Portalling to <body> keeps clientX/clientY aligned with the viewport even
+  // when the page uses enter animations or transformed scroll containers.
+  return createPortal(
+    <div className={`context-menu-layer ${fadeVisible ? "is-visible" : "is-closing"}`}>
       <div className="menu-overlay" onMouseDown={onClose} onContextMenu={(event) => event.preventDefault()} />
       <div className="context-menu" style={{ left, top, width }}>
         {items.map((item, index) =>
@@ -58,6 +64,7 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
           ),
         )}
       </div>
-    </>
+    </div>,
+    document.body,
   );
 }

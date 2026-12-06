@@ -1,0 +1,402 @@
+/* ==========================================================================
+   "夜阑" — a floating command console replaces navigation bars. Type to
+   filter the six destinations, arrow up/down, Enter to run.
+   Palette: near-black, low-saturation indigo, monospace numerals.
+   ========================================================================== */
+
+body {
+  --bg: #f2f4f7;
+  --surface: #ffffff;
+  --surface-alt: #e9edf2;
+  --surface-deep: #dde3ea;
+  --text: #1a1d22;
+  --text-sec: #48505a;
+  --text-muted: #7d8590;
+  --primary: #4b5170;
+  --primary-hover: #3c415c;
+  --primary-soft: #e6e8f0;
+  --accent: #4b5170;
+  --danger: #a24a4f;
+  --warning: #8a6a24;
+  --success: #3f6b53;
+  --border: #d8dde4;
+  --border-light: #e6eaef;
+  --scrollbar-thumb: #c3cad3;
+  --scrollbar-thumb-hover: #a6aeb9;
+  --type-dir: #3f7770;
+  --type-doc: #4a6b8f;
+  --type-image: #6f5e8f;
+  --type-video: #8a5a69;
+  --type-audio: #3f7159;
+  --type-archive: #7d6538;
+  --type-code: #3f6f7a;
+  --type-exec: #8a5f3f;
+  --type-data: #545d8a;
+  --type-other: #6f7883;
+  --type-hidden: #c3cad3;
+}
+
+[data-theme="dark"] body {
+  --bg: #101113;
+  --surface: #17191c;
+  --surface-alt: #1e2125;
+  --surface-deep: #272b30;
+  --text: #e6e8ea;
+  --text-sec: #a4aab1;
+  --text-muted: #6f767e;
+  --primary: #8a8fb8;
+  --primary-hover: #a3a8cf;
+  --primary-soft: #23252b;
+  --accent: #8a8fb8;
+  --danger: #c47f84;
+  --warning: #bfa06b;
+  --success: #7fa48f;
+  --border: #2a2d32;
+  --border-light: #212429;
+  --scrollbar-thumb: #303439;
+  --scrollbar-thumb-hover: #484d54;
+  --type-dir: #5e8f88;
+  --type-doc: #6c86a8;
+  --type-image: #8a75a2;
+  --type-video: #a97583;
+  --type-audio: #609378;
+  --type-archive: #a18453;
+  --type-code: #5c8b97;
+  --type-exec: #a9765a;
+  --type-data: #7880ad;
+  --type-other: #7c828a;
+  --type-hidden: #3a3f46;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  background: var(--bg);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.menubar-button {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-radius: 3px;
+  color: var(--text-muted);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+/* --- Command console ----------------------------------------------------- */
+
+.sidebar.skin-console {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 35;
+  width: 304px;
+  height: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 14px 34px -24px rgba(0, 0, 0, 0.85);
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  transition: width 0.16s ease;
+}
+
+.sidebar.skin-console.collapsed {
+  width: 232px;
+}
+
+.console-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  border-radius: 0;
+  background: var(--surface-alt);
+  color: var(--text-sec);
+  font-family: inherit;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar.skin-console.collapsed .console-head {
+  border-bottom: 0;
+}
+
+.console-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  background: var(--primary);
+}
+
+.console-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.console-toggle {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.console-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.console-body {
+  padding: 7px;
+}
+
+.console-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.console-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-sec);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.console-row:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.console-row.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.console-row.cursor {
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.console-row-no {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.console-row.active .console-row-no {
+  color: var(--primary);
+}
+
+.console-row.active .console-row-label::before {
+  content: "› ";
+  color: var(--primary);
+}
+
+.console-empty {
+  margin: 12px 7px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.console-prompt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 6px 7px 2px;
+  border-top: 1px solid var(--border-light);
+  cursor: text;
+}
+
+.console-prompt-sign {
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.console-prompt input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.console-prompt input::placeholder {
+  color: var(--text-muted);
+}
+
+.console-caret {
+  width: 6px;
+  height: 12px;
+  flex: none;
+  background: var(--text-sec);
+  animation: console-blink 1.1s step-end infinite;
+}
+
+.console-prompt:focus-within .console-caret {
+  display: none;
+}
+
+@keyframes console-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* --- Terminal stage ------------------------------------------------------ */
+
+.app-content {
+  padding: 10px 14px 14px;
+  background: var(--bg);
+}
+
+.page-slot.active {
+  width: 100%;
+  margin: 0;
+  animation: console-in 0.12s linear both;
+}
+
+@keyframes console-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.overview-page,
+.ws-page {
+  padding: 12px 16px 16px;
+  gap: 10px;
+  background: var(--bg);
+}
+
+/* Terminal prompt marks each panel heading. */
+.ov-card-head h2::before {
+  content: "> ";
+  color: var(--primary);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-card-head h2 {
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ov-primary,
+.btn.primary {
+  border-radius: 2px;
+  background: var(--primary);
+  background-image: none;
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.ov-btn,
+.btn {
+  border-radius: 2px;
+}
+
+.path-input,
+.search-input,
+.select {
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.scan-page,
+.scan-toolbar {
+  background: var(--bg);
+}
+
+.scan-toolbar {
+  border-bottom-color: var(--border);
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 2px;
+  border: 2px solid var(--bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}

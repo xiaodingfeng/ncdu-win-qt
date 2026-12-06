@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
@@ -206,6 +206,29 @@ fn path_under(path: &Path, root_norm: &str) -> bool {
     pn == root_norm || pn.starts_with(&format!("{root_norm}/"))
 }
 
+/// Compares a raw Windows path with a normalized root ("c:/users/me") without
+/// allocating. Used in the per-entry loops of large-file and duplicate scans.
+fn path_under_text(path: &str, root_norm: &str) -> bool {
+    let mut chars = path.chars();
+    for expected in root_norm.chars() {
+        let Some(actual) = chars.next() else {
+            return false;
+        };
+        let actual = if actual == '\\' {
+            '/'
+        } else {
+            actual.to_ascii_lowercase()
+        };
+        if actual != expected {
+            return false;
+        }
+    }
+    match chars.next() {
+        None => true,
+        Some(next) => next == '\\' || next == '/',
+    }
+}
+
 fn is_excluded_extension(name: &str) -> bool {
     let lower = name.to_lowercase();
     let Some(dot) = lower.rfind('.') else {
@@ -218,25 +241,50 @@ fn env_path(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_default()
 }
 
+/// System locations are resolved once; classifying thousands of files must not
+/// hit the environment five times per entry.
+struct DangerBases {
+    win: String,
+    prog: String,
+    prog_x86: String,
+    program_data: String,
+}
+
+fn danger_bases() -> &'static DangerBases {
+    static BASES: std::sync::OnceLock<DangerBases> = std::sync::OnceLock::new();
+    BASES.get_or_init(|| {
+        let win = normalize(&env_path("WINDIR"));
+        DangerBases {
+            win: if win.is_empty() { "c:/windows".to_string() } else { win },
+            prog: normalize(&env_path("ProgramFiles")),
+            prog_x86: normalize(&env_path("ProgramFiles(x86)")),
+            program_data: normalize(&env_path("ProgramData")),
+        }
+    })
+}
+
+/// Allocation-free "is `pn` equal to or below `base`" for normalized paths.
+fn is_under(pn: &str, base: &str) -> bool {
+    !base.is_empty()
+        && (pn == base
+            || (pn.starts_with(base) && pn.as_bytes().get(base.len()) == Some(&b'/')))
+}
+
 fn classify_file_danger(path: &str, name: &str) -> DangerLevel {
     let name_l = name.to_lowercase();
     let pn = normalize(Path::new(path));
-    let win = normalize(&env_path("WINDIR"));
-    let win = if win.is_empty() { "c:/windows".to_string() } else { win };
+    let bases = danger_bases();
 
     for segment in ["documents", "desktop", "pictures", "videos", "music", "onedrive", "downloads"] {
         if pn.contains(&format!("/{segment}/")) {
             return DangerLevel::D;
         }
     }
-    if pn == win || pn.starts_with(&format!("{win}/")) {
+    if is_under(&pn, &bases.win) {
         return DangerLevel::C;
     }
-    let prog = normalize(&env_path("ProgramFiles"));
-    let prog_x86 = normalize(&env_path("ProgramFiles(x86)"));
-    let program_data = normalize(&env_path("ProgramData"));
-    for base in [prog, prog_x86, program_data] {
-        if !base.is_empty() && (pn == base || pn.starts_with(&format!("{base}/"))) {
+    for base in [&bases.prog, &bases.prog_x86, &bases.program_data] {
+        if is_under(&pn, base) {
             return DangerLevel::C;
         }
     }
@@ -837,10 +885,10 @@ fn apply_tree_sizes(state: &crate::scan::ScanState, targets: &mut [CleanupTarget
     }
 }
 
-fn build_large_files(entries: Vec<NodeEntry>) -> Vec<LargeFile> {
+fn build_large_files(entries: Vec<NodeEntry>, min_size: u64) -> Vec<LargeFile> {
     let mut files: Vec<LargeFile> = entries
         .into_iter()
-        .filter(|entry| entry.size >= MIN_LARGE_FILE_SIZE && !is_excluded_extension(&entry.name))
+        .filter(|entry| entry.size >= min_size && !is_excluded_extension(&entry.name))
         .filter_map(|entry| {
             let danger = classify_file_danger(&entry.path, &entry.name);
             if danger == DangerLevel::C {
@@ -860,23 +908,40 @@ fn build_large_files(entries: Vec<NodeEntry>) -> Vec<LargeFile> {
     files
 }
 
-fn collect_large_files(state: &crate::scan::ScanState) -> Vec<LargeFile> {
-    build_large_files(state.file_entries())
-}
-
 /// Walks the scan root directly when the main window has no scan result to
 /// reuse (auto-scan is disabled, or the user opened the cleanup tab first).
-fn collect_files_from_disk(root: &Path, cancel: &AtomicBool, min_size: u64) -> Vec<NodeEntry> {
-    let mut files = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(current) = pending.pop() {
+fn collect_files_from_disk(
+    root: &Path,
+    cancel: &AtomicBool,
+    min_size: u64,
+    progress: Option<&(dyn Fn(usize) + Sync)>,
+) -> Vec<NodeEntry> {
+    let files: Mutex<Vec<NodeEntry>> = Mutex::new(Vec::new());
+    let found = AtomicUsize::new(0);
+    let reported = AtomicUsize::new(0);
+
+    fn walk<'s>(
+        scope: &rayon::Scope<'s>,
+        dir: PathBuf,
+        cancel: &'s AtomicBool,
+        min_size: u64,
+        files: &'s Mutex<Vec<NodeEntry>>,
+        found: &'s AtomicUsize,
+        reported: &'s AtomicUsize,
+        progress: Option<&'s (dyn Fn(usize) + Sync)>,
+    ) {
         if cancel.load(Ordering::Relaxed) {
-            break;
+            return;
         }
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return;
         };
+        let mut subdirs: Vec<PathBuf> = Vec::new();
+        let mut local: Vec<NodeEntry> = Vec::new();
         for entry in entries.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let Ok(meta) = entry.metadata() else {
                 continue;
             };
@@ -888,13 +953,13 @@ fn collect_files_from_disk(root: &Path, cancel: &AtomicBool, min_size: u64) -> V
                 continue;
             }
             if meta.is_dir() {
-                pending.push(entry.path());
+                subdirs.push(entry.path());
                 continue;
             }
             if meta.len() < min_size {
                 continue;
             }
-            files.push(NodeEntry {
+            local.push(NodeEntry {
                 path: entry.path().to_string_lossy().into_owned(),
                 name: entry.file_name().to_string_lossy().into_owned(),
                 kind: NodeKind::File,
@@ -906,8 +971,40 @@ fn collect_files_from_disk(root: &Path, cancel: &AtomicBool, min_size: u64) -> V
                 error: None,
             });
         }
+        if !local.is_empty() {
+            let total = found.fetch_add(local.len(), Ordering::Relaxed) + local.len();
+            if let Ok(mut list) = files.lock() {
+                list.extend(local);
+            }
+            if let Some(report) = progress {
+                if total >= reported.load(Ordering::Relaxed) + 2048 {
+                    reported.store(total, Ordering::Relaxed);
+                    report(total);
+                }
+            }
+        }
+        for sub in subdirs {
+            scope.spawn(move |child| {
+                walk(child, sub, cancel, min_size, files, found, reported, progress);
+            });
+        }
     }
-    files
+
+    // A whole-volume walk is IO bound; rayon keeps every core busy instead of
+    // making the old single-threaded loop look stuck.
+    rayon::in_place_scope(|scope| {
+        walk(
+            scope,
+            root.to_path_buf(),
+            cancel,
+            min_size,
+            &files,
+            &found,
+            &reported,
+            progress,
+        );
+    });
+    files.into_inner().unwrap_or_default()
 }
 
 fn emit_cancelled(app: &AppHandle, scope: &str) {
@@ -920,6 +1017,38 @@ fn emit_cancelled(app: &AppHandle, scope: &str) {
     );
 }
 
+/// Fine-grained progress for the categories and large-file phases. Duplicate
+/// scans keep their own multi-phase event because they report two counters.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub scope: String,
+    pub phase: String,
+    pub processed: u32,
+    pub total: u32,
+    pub current: String,
+}
+
+fn emit_scan_progress(
+    app: &AppHandle,
+    scope: &str,
+    phase: &str,
+    processed: u32,
+    total: u32,
+    current: &str,
+) {
+    let _ = app.emit(
+        "cleanup://progress",
+        ScanProgress {
+            scope: scope.to_string(),
+            phase: phase.to_string(),
+            processed,
+            total,
+            current: current.to_string(),
+        },
+    );
+}
+
 #[tauri::command]
 pub fn scan_cleanup(
     app: AppHandle,
@@ -927,13 +1056,15 @@ pub fn scan_cleanup(
     root: String,
     scan_categories: bool,
     scan_large_files: bool,
+    large_min_size: Option<u64>,
 ) -> Result<(), String> {
     let root_path = PathBuf::from(&root);
     if !root_path.exists() {
         return Err(format!("path not found: {root}"));
     }
+    let large_min = large_min_size.unwrap_or(MIN_LARGE_FILE_SIZE).max(1024 * 1024);
     log::info!(
-        "cleanup scan start: root={root} categories={scan_categories} large={scan_large_files}"
+        "cleanup scan start: root={root} categories={scan_categories} large={scan_large_files} large_min={large_min}"
     );
     let (cancel, _) = store.begin()?;
 
@@ -947,21 +1078,32 @@ pub fn scan_cleanup(
     std::thread::spawn(move || {
         let store = app.state::<CleanupStore>();
         let root_path = root_path.clone();
+        let root_norm = normalize(&root_path);
 
         let mut targets = Vec::new();
         if scan_categories {
-            let root_norm = normalize(&root_path);
+            emit_scan_progress(&app, "categories", "discover", 0, 0, "");
             let mut discover = Discover {
                 root: root_path.clone(),
-                root_norm,
+                root_norm: root_norm.clone(),
                 targets: &mut targets,
                 cancel: &cancel,
             };
             discover.discover();
             log::info!("cleanup discovery found {} candidates", targets.len());
+            emit_scan_progress(
+                &app,
+                "categories",
+                "discover",
+                targets.len() as u32,
+                targets.len() as u32,
+                "",
+            );
 
             app.state::<ScanStore>()
                 .with_state(|state| apply_tree_sizes(state, &mut targets));
+            let sizing_total = targets.len() as u32;
+            let sizing_done = AtomicUsize::new(0);
             targets.par_iter_mut().for_each(|target| {
                 if cancel.load(Ordering::Relaxed) {
                     return;
@@ -971,6 +1113,17 @@ pub fn scan_cleanup(
                     target.size = size;
                     target.file_count = count;
                 }
+                let done = sizing_done.fetch_add(1, Ordering::Relaxed) as u32 + 1;
+                if done == sizing_total || done % 8 == 0 {
+                    emit_scan_progress(
+                        &app,
+                        "categories",
+                        "sizing",
+                        done,
+                        sizing_total,
+                        &target.path,
+                    );
+                }
             });
             if cancel.load(Ordering::Relaxed) {
                 emit_cancelled(&app, "categories");
@@ -979,21 +1132,62 @@ pub fn scan_cleanup(
             for target in &targets {
                 let _ = app.emit("cleanup://target", target.clone());
             }
+            // Persist the category targets immediately. The large-file pass can
+            // be cancelled afterwards, and cleaning must still be able to find
+            // the targets from this completed category scan.
+            if let Ok(mut data) = store.data.lock() {
+                data.targets = targets.clone();
+            }
         }
 
         let mut large_files = Vec::new();
         if scan_large_files {
+            emit_scan_progress(&app, "large", "reading", 0, 0, "");
+            // The main scan tree may belong to another drive; only reuse it
+            // when it actually covers the cleanup root.
             let from_tree = app
                 .state::<ScanStore>()
-                .with_state(|state| collect_large_files(state));
-            large_files = match from_tree {
-                Some(files) => files,
-                None => build_large_files(collect_files_from_disk(
-                    &root_path,
-                    &cancel,
-                    MIN_LARGE_FILE_SIZE,
-                )),
-            };
+                .with_state(|state| {
+                    let tree_norm = normalize(Path::new(state.root_path()));
+                    if !path_under(&root_path, &tree_norm) {
+                        return None;
+                    }
+                    let mut files = Vec::new();
+                    let scanned = AtomicUsize::new(0);
+                    state.for_each_file(|entry| {
+                        if entry.size < large_min || !path_under_text(&entry.path, &root_norm) {
+                            return;
+                        }
+                        let seen = scanned.fetch_add(1, Ordering::Relaxed) + 1;
+                        if seen % 50_000 == 0 {
+                            emit_scan_progress(&app, "large", "reading", seen as u32, 0, "");
+                        }
+                        files.push(entry);
+                    });
+                    Some(build_large_files(files, large_min))
+                })
+                .flatten();
+            large_files = from_tree.unwrap_or_else(|| {
+                build_large_files(
+                    collect_files_from_disk(
+                        &root_path,
+                        &cancel,
+                        large_min,
+                        Some(&|count| {
+                            emit_scan_progress(&app, "large", "collecting", count as u32, 0, "")
+                        }),
+                    ),
+                    large_min,
+                )
+            });
+            emit_scan_progress(
+                &app,
+                "large",
+                "done",
+                large_files.len() as u32,
+                large_files.len() as u32,
+                "",
+            );
         }
         if cancel.load(Ordering::Relaxed) {
             emit_cancelled(&app, "large");
@@ -1091,26 +1285,45 @@ pub fn scan_duplicates(app: AppHandle, store: State<'_, CleanupStore>) -> Result
     if root.is_empty() {
         return Err("no scan result".to_string());
     }
+    let root_norm = normalize(Path::new(&root));
 
     std::thread::spawn(move || {
         let mut buckets: HashMap<u64, Vec<NodeEntry>> = HashMap::new();
-        let from_tree = app.state::<ScanStore>().with_state(|state| {
-            state.for_each_file(|entry| {
-                if entry.size < MIN_DUP_SIZE || is_excluded_extension(&entry.name) {
-                    return;
+        let from_tree = app
+            .state::<ScanStore>()
+            .with_state(|state| {
+                let tree_norm = normalize(Path::new(state.root_path()));
+                if !path_under(Path::new(&root), &tree_norm) {
+                    return None;
                 }
-                if classify_file_danger(&entry.path, &entry.name) == DangerLevel::C {
-                    return;
-                }
-                buckets.entry(entry.size).or_default().push(entry);
-            });
-        });
+                state.for_each_file(|entry| {
+                    if !path_under_text(&entry.path, &root_norm) {
+                        return;
+                    }
+                    if entry.size < MIN_DUP_SIZE || is_excluded_extension(&entry.name) {
+                        return;
+                    }
+                    if classify_file_danger(&entry.path, &entry.name) == DangerLevel::C {
+                        return;
+                    }
+                    buckets.entry(entry.size).or_default().push(entry);
+                });
+                Some(())
+            })
+            .flatten();
+        emit_dup_progress(&app, 1, 0, 0);
         if from_tree.is_none() {
-            for entry in collect_files_from_disk(Path::new(&root), &cancel, MIN_DUP_SIZE) {
-                if cancel.load(Ordering::Relaxed) {
-                    emit_cancelled(&app, "duplicates");
-                    return;
-                }
+            let collected = collect_files_from_disk(
+                Path::new(&root),
+                &cancel,
+                MIN_DUP_SIZE,
+                Some(&|count| emit_dup_progress(&app, 1, count as u32, 0)),
+            );
+            if cancel.load(Ordering::Relaxed) {
+                emit_cancelled(&app, "duplicates");
+                return;
+            }
+            for entry in collected {
                 if entry.size < MIN_DUP_SIZE || is_excluded_extension(&entry.name) {
                     continue;
                 }
@@ -1120,8 +1333,6 @@ pub fn scan_duplicates(app: AppHandle, store: State<'_, CleanupStore>) -> Result
                 buckets.entry(entry.size).or_default().push(entry);
             }
         }
-
-        emit_dup_progress(&app, 1, 0, 0);
         let size_groups: Vec<Vec<NodeEntry>> = buckets
             .into_values()
             .filter(|group| group.len() >= 2)

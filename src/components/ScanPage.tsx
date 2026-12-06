@@ -6,25 +6,21 @@ import FileTable, { type SortKey } from "../components/FileTable";
 import StatusBar from "./StatusBar";
 import Treemap from "../components/Treemap";
 import LegendBar from "../components/LegendBar";
-import CleanupPanel from "../components/CleanupPanel";
-import SystemOptPanel from "../components/SystemOptPanel";
-import PathSyncDialog from "../components/PathSyncDialog";
 import MovePathDialog from "../components/MovePathDialog";
 import AiDialog from "../components/AiDialog";
 import Breadcrumb from "../components/Breadcrumb";
+import PageHeader from "./PageHeader";
 import ContextMenu, { type MenuItem } from "../components/ContextMenu";
 import LockerDialog from "../components/LockerDialog";
 import Modal from "../components/Modal";
 import Fade from "../components/Fade";
-import BusyOverlay from "../components/BusyOverlay";
 import PropertiesDialog from "../components/PropertiesDialog";
-import { IconDrive } from "../components/icons";
-import { indexStatus, subscribeIndex } from "../lib/index";
-import type { IndexStatus } from "../types/index";
+import { IconDrive, IconSearch } from "../components/icons";
+import { indexVolumes } from "../lib/index";
+import type { VolumeInfo } from "../types/index";
 import {
   cancelScan,
   defaultPath,
-  diskInfo,
   getDirectory,
   getScanRoot,
   getTreemap,
@@ -33,21 +29,20 @@ import {
   startScan,
   subscribeScan,
 } from "../lib/scan";
-import { deletePaths, openPath, revealPath } from "../lib/ops";
+import { openPath, revealPath } from "../lib/ops";
+import { runDeleteTask } from "../lib/fileTasks";
 import { closeLockingProcesses } from "../lib/locker";
 import { formatSize, formatCount, pathSegments } from "../lib/format";
 import { typeKey } from "../lib/fileType";
 import type {
   DirectoryView,
-  DiskInfo,
   NodeEntry,
   ScanSummary,
   TreemapNode,
 } from "../types/scan";
 import type { LockingProcess } from "../types/locker";
 import { isDir } from "../types/scan";
-
-type PanelTab = "treemap" | "cleanup" | "sysopt";
+import { LANGUAGE_LABELS } from "../i18n/shell";
 
 const PAGE_SIZE = 200;
 
@@ -93,32 +88,24 @@ export default function ScanPage() {
   const [entries, setEntries] = useState<NodeEntry[]>([]);
   const [entriesTotal, setEntriesTotal] = useState(0);
   const [treemap, setTreemap] = useState<TreemapNode | null>(null);
-  const [disk, setDisk] = useState<DiskInfo | null>(null);
   const [scanning, setScanning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [summary, setSummary] = useState<ScanSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
+  const [volumes, setVolumes] = useState<VolumeInfo[]>([]);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<NodeEntry[] | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("size");
   const [sortAsc, setSortAsc] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [tab, setTab] = useState<PanelTab>("treemap");
-  const [cleanupMounted, setCleanupMounted] = useState(false);
-  const [sysoptMounted, setSysoptMounted] = useState(false);
-  const [scanSeq, setScanSeq] = useState(0);
   const [confirm, setConfirm] = useState<DeleteConfirm | null>(null);
   const [fallback, setFallback] = useState<RecycleFallback | null>(null);
   const [lockPrompt, setLockPrompt] = useState<LockPrompt | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [busyText, setBusyText] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; entry: NodeEntry } | null>(null);
   const [treeMenu, setTreeMenu] = useState<{ x: number; y: number; entry: NodeEntry } | null>(null);
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
   const [properties, setProperties] = useState<NodeEntry | null>(null);
-  const [pathSyncOpen, setPathSyncOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<string[] | null>(null);
   const [aiSession, setAiSession] = useState<{
     open: boolean;
@@ -135,11 +122,20 @@ export default function ScanPage() {
   );
   const navigationId = useRef(0);
   const loadingMore = useRef(false);
+  const scanningRef = useRef(false);
+  scanningRef.current = scanning;
   const searchRef = useRef<HTMLInputElement>(null);
   // Mirrors whether the backend currently holds a scan tree. A rescan drops
   // the old tree immediately, so navigation/search must stay silent until the
   // new tree is installed.
   const hasTreeRef = useRef(false);
+  // Root of the tree currently held by the backend, so the overview can reuse
+  // it instead of forcing another whole-volume scan.
+  const scanRootRef = useRef<string | null>(null);
+  // Latest directory shown in the list; async delete completion must not yank
+  // the user back if they navigated elsewhere meanwhile.
+  const currentPathRef = useRef<string | null>(null);
+  currentPathRef.current = current?.path ?? null;
 
   const navigate = useCallback(async (target: string) => {
     const requestId = ++navigationId.current;
@@ -162,7 +158,7 @@ export default function ScanPage() {
     async (target: string) => {
       const trimmed = target.trim();
       // Repeated triggers (F5, menu, path Enter) must not stack scans.
-      if (!trimmed || scanning) return;
+      if (!trimmed || scanningRef.current) return;
       const hadTree = hasTreeRef.current;
       hasTreeRef.current = false;
       setError(null);
@@ -182,7 +178,30 @@ export default function ScanPage() {
         setError(String(err));
       }
     },
-    [skipHeavy, scanning],
+    [skipHeavy],
+  );
+
+  /** Switching volumes mid-scan cancels the old run and waits for it to settle
+   * so the new tree can never be mixed with stale progress events. */
+  const switchVolume = useCallback(
+    async (letter: string) => {
+      const root = `${letter}:\\`;
+      if (!scanningRef.current) {
+        setPath(root);
+        void runScan(root);
+        return;
+      }
+      setCancelling(true);
+      await cancelScan().catch(() => undefined);
+      const deadline = Date.now() + 5000;
+      while (scanningRef.current && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 60));
+      }
+      setCancelling(false);
+      setPath(root);
+      void runScan(root);
+    },
+    [runScan],
   );
 
   useEffect(() => {
@@ -193,6 +212,7 @@ export default function ScanPage() {
       onFinished: (payload) => {
         if (disposed) return;
         hasTreeRef.current = true;
+        scanRootRef.current = payload.root.path;
         setScanning(false);
         setCancelling(false);
         setSummary({
@@ -204,7 +224,9 @@ export default function ScanPage() {
           engine: payload.engine,
         });
         setPath(payload.root.path);
-        setScanSeq((value) => value + 1);
+        window.dispatchEvent(
+          new CustomEvent("ncduwin:scan-finished", { detail: { path: payload.root.path } }),
+        );
         void navigate(payload.root.path);
       },
       onFailed: (payload) => {
@@ -242,6 +264,18 @@ export default function ScanPage() {
   }, []);
 
   useEffect(() => {
+    let disposed = false;
+    void indexVolumes()
+      .then((list) => {
+        if (!disposed) setVolumes(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!current) return;
     let disposed = false;
     void getTreemap(current.path, 1, showFiles)
@@ -250,13 +284,6 @@ export default function ScanPage() {
       })
       .catch(() => {
         if (!disposed) setTreemap(null);
-      });
-    void diskInfo(current.path)
-      .then((info) => {
-        if (!disposed) setDisk(info);
-      })
-      .catch(() => {
-        if (!disposed) setDisk(null);
       });
     return () => {
       disposed = true;
@@ -374,7 +401,7 @@ export default function ScanPage() {
 
   const buildAiPrompt = useCallback(
     (node: NodeEntry) => {
-      const intro = t("ai.prompt.intro", { lang: language === "zh" ? "简体中文" : "English" });
+      const intro = t("ai.prompt.intro", { lang: LANGUAGE_LABELS[language] });
       const kind = isDir(node) ? t("ai.prompt.kind_dir") : t("ai.prompt.kind_file");
       const children = [...entries]
         .sort((a, b) => b.size - a.size)
@@ -412,8 +439,6 @@ export default function ScanPage() {
         if (parent) void navigate(parent.path);
       } else if (action === "toggle-files" && settings) {
         update({ scan: { ...settings.scan, showFiles: !settings.scan.showFiles } });
-      } else if (action === "app-sync") {
-        setPathSyncOpen(true);
       } else if (action === "ai-analyze" && current) {
         const prompt = buildAiPrompt(current);
         setAiSession((previous) => ({
@@ -427,6 +452,39 @@ export default function ScanPage() {
     window.addEventListener("ncduwin:action", handler);
     return () => window.removeEventListener("ncduwin:action", handler);
   }, [browse, buildAiPrompt, current, navigate, path, runScan, settings, update]);
+
+  // Navigation handed over from the sidebar / overview page. ScanPage stays
+  // mounted while hidden, so these listeners are always available.
+  useEffect(() => {
+    const onOpenScan = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string; scan?: boolean }>).detail;
+      const target = detail?.path?.trim();
+      if (!target) return;
+      if (detail.scan) {
+        // The overview only asks for a scan when the user starts an analysis.
+        // If this volume is already scanned, reuse the tree instead of
+        // running another whole-volume pass (rescan only on volume change).
+        const scannedRoot = scanRootRef.current;
+        const sameVolume =
+          hasTreeRef.current &&
+          Boolean(scannedRoot) &&
+          scannedRoot!.slice(0, 2).toLowerCase() === target.slice(0, 2).toLowerCase();
+        if (sameVolume && scannedRoot) {
+          const normalizedTarget = target.replace(/\//g, "\\").toLowerCase();
+          const normalizedRoot = scannedRoot.replace(/\//g, "\\").toLowerCase();
+          void navigate(normalizedTarget.startsWith(normalizedRoot) ? target : scannedRoot);
+          return;
+        }
+        void runScan(target);
+        return;
+      }
+      void navigate(target);
+    };
+    window.addEventListener("ncduwin:open-scan", onOpenScan);
+    return () => {
+      window.removeEventListener("ncduwin:open-scan", onOpenScan);
+    };
+  }, [navigate, runScan]);
 
   useEffect(() => {
     const nameOf = (target: string) =>
@@ -446,7 +504,7 @@ export default function ScanPage() {
       ).detail;
       if (!detail?.path) return;
       const name = detail.name ?? nameOf(detail.path);
-      const intro = t("ai.prompt.intro", { lang: language === "zh" ? "简体中文" : "English" });
+      const intro = t("ai.prompt.intro", { lang: LANGUAGE_LABELS[language] });
       const prompt = t("ai.prompt.dir", {
         intro,
         path: detail.path,
@@ -468,6 +526,7 @@ export default function ScanPage() {
       const detail = (event as CustomEvent<{ paths?: string[] }>).detail;
       if (detail?.paths?.length) setMoveTarget(detail.paths);
     };
+
     const handleLocate = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string }>).detail;
       const target = detail?.path;
@@ -527,29 +586,6 @@ export default function ScanPage() {
     };
   }, [language, navigate, t]);
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void indexStatus()
-      .then((value) => {
-        if (!disposed) setIndexInfo(value);
-      })
-      .catch(() => undefined);
-    void subscribeIndex({
-      onStatus: (value) => {
-        if (!disposed) setIndexInfo(value);
-      },
-      onProgress: () => undefined,
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
   const requestDelete = useCallback(
     (permanent: boolean, target?: NodeEntry) => {
       const source = target
@@ -568,13 +604,15 @@ export default function ScanPage() {
   );
 
   const performDelete = async (paths: string[], permanent: boolean) => {
-    setBusy(true);
-    setBusyText(
-      t(permanent ? "dialog.delete.progress" : "dialog.recycle.progress", { n: paths.length }),
-    );
+    setConfirm(null);
     setError(null);
+    const origin = current?.path ?? null;
     try {
-      const result = await deletePaths(paths, permanent);
+      const result = await runDeleteTask(
+        paths,
+        permanent,
+        t(permanent ? "task.delete_title" : "task.recycle_title", { n: paths.length }),
+      );
       const locked = result.failed.filter((item) => (item.lockedBy?.length ?? 0) > 0);
       const otherFailures = result.failed.filter((item) => !(item.lockedBy?.length ?? 0));
       if (locked.length > 0) {
@@ -594,6 +632,11 @@ export default function ScanPage() {
         return;
       }
       if (result.deleted > 0) {
+        window.dispatchEvent(
+          new CustomEvent("ncduwin:paths-deleted", {
+            detail: { paths: result.deletedPaths },
+          }),
+        );
         setNotice(
           permanent
             ? t("status.deleted", { n: result.deleted })
@@ -603,12 +646,13 @@ export default function ScanPage() {
       if (otherFailures.length > 0) {
         setError(otherFailures.map((item) => `${item.path}: ${item.message}`).join("\n"));
       }
-      if (locked.length === 0) {
-        setConfirm(null);
+      if (result.deleted > 0 || locked.length === 0) {
         setFallback(null);
         setSelected(new Set());
-        if (current) {
-          await navigate(current.path);
+        // Only refresh when the user is still looking at the same folder; a
+        // background delete must never yank them back after they navigated on.
+        if (origin && currentPathRef.current === origin) {
+          await navigate(origin);
           const root = await getScanRoot();
           if (root && summary?.path === root.path) {
             setSummary((previous) =>
@@ -626,9 +670,6 @@ export default function ScanPage() {
       }
     } catch (err) {
       setError(String(err));
-    } finally {
-      setBusy(false);
-      setBusyText(null);
     }
   };
 
@@ -641,12 +682,6 @@ export default function ScanPage() {
       setLockPrompt(null);
       return;
     }
-    setBusy(true);
-    setBusyText(
-      t(lockPrompt.permanent ? "dialog.delete.progress" : "dialog.recycle.progress", {
-        n: lockPrompt.paths.length,
-      }),
-    );
     try {
       const outcomes = await closeLockingProcesses(closable.map((process) => process.pid));
       const closed = outcomes.some(
@@ -663,9 +698,6 @@ export default function ScanPage() {
       await performDelete(paths, permanent);
     } catch (err) {
       setError(String(err));
-    } finally {
-      setBusy(false);
-      setBusyText(null);
     }
   };
 
@@ -693,6 +725,7 @@ export default function ScanPage() {
     try {
       await releaseScan();
       hasTreeRef.current = false;
+      scanRootRef.current = null;
       setCurrent(null);
       setEntries([]);
       setEntriesTotal(0);
@@ -701,29 +734,11 @@ export default function ScanPage() {
       setResults(null);
       setQuery("");
       setSelected(new Set());
-      setScanSeq((value) => value + 1);
       setNotice(t("status.released"));
     } catch (err) {
       setError(String(err));
     }
   }, [t]);
-
-  const refreshAfterClean = useCallback(async () => {
-    if (current) await navigate(current.path);
-    const root = await getScanRoot();
-    if (root && summary?.path === root.path) {
-      setSummary((previous) =>
-        previous
-          ? {
-              ...previous,
-              size: root.size,
-              files: root.fileCount,
-              folders: root.dirCount,
-            }
-          : previous,
-      );
-    }
-  }, [current, navigate, summary?.path]);
 
   const copyPath = async (entry: NodeEntry) => {
     try {
@@ -834,26 +849,6 @@ export default function ScanPage() {
     return () => window.removeEventListener("keydown", handler);
   }, [activeEntries, browse, current, path, requestDelete, runScan, selected, activate, navigate]);
 
-  const diskText = disk
-    ? t("status.disk_free", {
-        free: formatSize(disk.free),
-        total: formatSize(disk.total),
-        pct: disk.total > 0 ? Math.round((disk.free / disk.total) * 100) : 0,
-      })
-    : "";
-
-  const indexBadge = (() => {
-    if (!indexInfo) return t("index.badge_idle");
-    if (indexInfo.status === "building") return t("index.badge_building");
-    if (indexInfo.status === "syncing") return t("index.badge_syncing");
-    if (indexInfo.status === "loading") return t("index.badge_loading");
-    if (indexInfo.status === "stored") return t("index.badge_stored");
-    if (indexInfo.status === "ready") {
-      return t("index.badge_ready", { n: formatCount(indexInfo.count) });
-    }
-    if (indexInfo.status === "disabled") return t("index.badge_off");
-    return t("index.badge_idle");
-  })();
 
   const confirmBody = confirm
     ? t(confirm.permanent ? "dialog.delete.body" : "dialog.recycle.body", {
@@ -866,9 +861,62 @@ export default function ScanPage() {
       })
     : "";
 
+  const activeVolume =
+    volumes.find((volume) =>
+      path.toUpperCase().startsWith(`${volume.letter.toUpperCase()}:`),
+    ) ?? null;
+  const diskUsed = activeVolume
+    ? Math.max(0, activeVolume.totalBytes - activeVolume.freeBytes)
+    : 0;
+
   return (
     <div className="scan-page">
+      <PageHeader
+        title={t("nav.scan")}
+        description={t("page.scan.subtitle")}
+        actions={
+          <>
+            {activeVolume && (
+              <span className="ov-last-scan">
+                {t("page.scan.disk_summary", {
+                  total: formatSize(activeVolume.totalBytes),
+                  used: formatSize(diskUsed),
+                  percent:
+                    activeVolume.totalBytes > 0
+                      ? Math.round((diskUsed / activeVolume.totalBytes) * 100)
+                      : 0,
+                  free: formatSize(activeVolume.freeBytes),
+                })}
+              </span>
+            )}
+            {summary && (
+              <span className="ov-last-scan">
+                {t("page.scan.summary", {
+                  files: formatCount(summary.files),
+                  folders: formatCount(summary.folders),
+                })}
+              </span>
+            )}
+          </>
+        }
+      />
       <div className="scan-toolbar">
+        <div className="scan-drives">
+          {volumes.map((volume) => {
+            const active = path.toUpperCase().startsWith(`${volume.letter.toUpperCase()}:`);
+            return (
+              <button
+                key={volume.letter}
+                className={`drive-chip ${active ? "active" : ""}`}
+                title={volume.label || `${volume.letter}:`}
+                onClick={() => void switchVolume(volume.letter)}
+              >
+                <IconDrive size={13} />
+                {volume.letter}:
+              </button>
+            );
+          })}
+        </div>
         <input
           className="path-input"
           value={path}
@@ -897,58 +945,49 @@ export default function ScanPage() {
             {t("button.scan")}
           </button>
         )}
-        <button
-          className="btn icon"
-          title={t("button.refresh")}
-          disabled={!current || scanning}
-          onClick={() => current && void runScan(current.path)}
-        >
-          {t("button.refresh")}
-        </button>
-        {summary && !scanning && (
-          <button className="btn" onClick={() => void release()}>
-            {t("button.release")}
-          </button>
-        )}
-        <label className="check" title={t("tooltip.skip_heavy")}>
+        <label className="check scan-quick" title={t("tooltip.skip_heavy")}>
           <input
             type="checkbox"
             checked={skipHeavy}
+            disabled={scanning}
             onChange={(event) =>
               update({ scan: { ...settings!.scan, skipHeavyDirs: event.target.checked } })
             }
           />
           {t("button.skip_heavy")}
         </label>
-        <div className="toolbar-spacer" />
-        <input
-          ref={searchRef}
-          className="search-input"
-          value={query}
-          placeholder={t("search.placeholder")}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setQuery("");
-          }}
-        />
-        <button
-          className="btn small global-search-button"
-          title={t("search_global.shortcut_hint")}
-          onClick={() =>
-            window.dispatchEvent(
-              new CustomEvent("ncduwin:action", { detail: "global-search" }),
-            )
-          }
-        >
-          <IconDrive size={13} />
-          {t("search_global.toolbar")}
+        <button className="btn" disabled={!summary} onClick={() => void release()}>
+          {t("button.release")}
         </button>
+        {summary && summary.engine !== "mft" && (
+          <span className="scan-engine" title={t("scan.engine_tip")}>
+            {t("scan.engine_walk")}
+          </span>
+        )}
       </div>
 
       <Breadcrumb path={current?.path ?? path} onNavigate={(target) => void navigate(target)} />
 
       <div className="scan-body">
         <div className="table-pane">
+          <div className="table-filter">
+            <IconSearch size={14} />
+            <input
+              ref={searchRef}
+              className="filter-input"
+              value={query}
+              placeholder={t("page.scan.filter_placeholder")}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setQuery("");
+              }}
+            />
+            {query && (
+              <button className="filter-clear" onClick={() => setQuery("")}>
+                ×
+              </button>
+            )}
+          </div>
           <FileTable
             key={current?.path ?? "empty"}
             entries={sortedEntries}
@@ -969,88 +1008,39 @@ export default function ScanPage() {
         </div>
 
         <div className="right-pane">
-          <div className="tab-strip">
-            {(["treemap", "cleanup", "sysopt"] as PanelTab[]).map((id) => (
-              <button
-                key={id}
-                className={`tab ${tab === id ? "active" : ""}`}
-                onClick={() => {
-                  if (id === "cleanup") setCleanupMounted(true);
-                  if (id === "sysopt") setSysoptMounted(true);
-                  setTab(id);
-                }}
-              >
-                {t(`tab.${id}`)}
-              </button>
-            ))}
-            {tab === "treemap" && (
-              <label className="check show-files">
-                <input
-                  type="checkbox"
-                  checked={showFiles}
-                  onChange={(event) =>
-                    update({ scan: { ...settings!.scan, showFiles: event.target.checked } })
-                  }
-                />
-                {t("menu.view.show_files")}
-              </label>
-            )}
+          <div className="pane-head">
+            <span className="pane-title">{t("tab.treemap")}</span>
+            <label className="check pane-head-toggle">
+              <input
+                type="checkbox"
+                checked={showFiles}
+                onChange={(event) =>
+                  update({ scan: { ...settings!.scan, showFiles: event.target.checked } })
+                }
+              />
+              {t("settings.scan.show_files")}
+            </label>
           </div>
-
-          <div className="panel-content">
-            <div className="panel-slot" style={{ display: tab === "treemap" ? "flex" : "none" }}>
-              <div className="treemap-pane">
-                <Treemap
-                  node={treemap}
-                  onActivate={activate}
-                  hiddenTypes={hiddenTypes}
-                  onContextMenu={treeContextMenu}
-                  filesHidden={filesHidden}
-                  onShowFiles={showFilesAll}
-                />
-                <LegendBar
-                  hiddenTypes={hiddenTypes}
-                  onToggle={(key) =>
-                    setHiddenTypes((previous) => {
-                      const next = new Set(previous);
-                      if (next.has(key)) next.delete(key);
-                      else next.add(key);
-                      return next;
-                    })
-                  }
-                />
-              </div>
-            </div>
-            {cleanupMounted && (
-              <div
-                className="panel-slot"
-                style={{ display: tab === "cleanup" ? "flex" : "none" }}
-              >
-                <CleanupPanel
-                  root={summary?.path ?? current?.path ?? null}
-                  scanSeq={scanSeq}
-                  mainScanning={scanning}
-                  disk={disk}
-                  onCleaned={refreshAfterClean}
-                  onAiAnalyze={(subject, prompt) =>
-                    setAiSession((previous) => ({
-                      open: true,
-                      key: previous.key + 1,
-                      subject,
-                      prompt,
-                    }))
-                  }
-                />
-              </div>
-            )}
-            {sysoptMounted && (
-              <div
-                className="panel-slot"
-                style={{ display: tab === "sysopt" ? "flex" : "none" }}
-              >
-                <SystemOptPanel onOpenSync={() => setPathSyncOpen(true)} />
-              </div>
-            )}
+          <div className="treemap-pane">
+            <Treemap
+              node={treemap}
+              onActivate={activate}
+              hiddenTypes={hiddenTypes}
+              onContextMenu={treeContextMenu}
+              filesHidden={filesHidden}
+              onShowFiles={showFilesAll}
+            />
+            <LegendBar
+              hiddenTypes={hiddenTypes}
+              onToggle={(key) =>
+                setHiddenTypes((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(key)) next.delete(key);
+                  else next.add(key);
+                  return next;
+                })
+              }
+            />
           </div>
         </div>
       </div>
@@ -1060,15 +1050,8 @@ export default function ScanPage() {
         cancelling={cancelling}
         error={error}
         notice={notice}
-        results={results}
-        query={query}
-        current={current}
-        summary={summary}
-        diskText={diskText}
-        indexBadge={indexBadge}
-        onGlobalSearch={() =>
-          window.dispatchEvent(new CustomEvent("ncduwin:action", { detail: "global-search" }))
-        }
+        selectedCount={selected.size}
+        elapsedMs={summary?.elapsedMs ?? null}
       />
 
       <Fade show={Boolean(menu)}>
@@ -1103,7 +1086,6 @@ export default function ScanPage() {
         )}
       </Fade>
 
-      <PathSyncDialog open={pathSyncOpen} onClose={() => setPathSyncOpen(false)} />
 
       <Fade show={Boolean(moveTarget)}>
         {moveTarget && (
@@ -1136,39 +1118,30 @@ export default function ScanPage() {
           <Modal
             title={t(confirm.permanent ? "dialog.delete.title" : "dialog.recycle.title")}
             width={520}
-            onClose={() => !busy && setConfirm(null)}
+            onClose={() => setConfirm(null)}
             footer={
               <>
-                <button className="btn" disabled={busy} onClick={() => setConfirm(null)}>
+                <button className="btn" onClick={() => setConfirm(null)}>
                   {t("button.cancel")}
                 </button>
+                {!confirm.permanent && (
+                  <button
+                    className="btn danger-outline"
+                    onClick={() => void performDelete(confirm.paths, true)}
+                  >
+                    {t("dialog.delete.title")}
+                  </button>
+                )}
                 <button
                   className={`btn ${confirm.permanent ? "danger" : "primary"}`}
-                  disabled={busy}
                   onClick={() => void performDelete(confirm.paths, confirm.permanent)}
                 >
-                  {busy
-                    ? t(
-                        confirm.permanent
-                          ? "dialog.delete.progress"
-                          : "dialog.recycle.progress",
-                        { n: confirm.paths.length },
-                      )
-                    : t(confirm.permanent ? "dialog.delete.title" : "dialog.recycle.title")}
+                  {t(confirm.permanent ? "dialog.delete.title" : "dialog.recycle.title")}
                 </button>
               </>
             }
           >
             <p className="dialog-text">{confirmBody}</p>
-            {!confirm.permanent && (
-              <button
-                className="btn danger-outline"
-                disabled={busy}
-                onClick={() => void performDelete(confirm.paths, true)}
-              >
-                {t("dialog.delete.title")}
-              </button>
-            )}
           </Modal>
         )}
       </Fade>
@@ -1178,15 +1151,14 @@ export default function ScanPage() {
           <Modal
             title={t("dialog.recycle.fallback_title")}
             width={560}
-            onClose={() => !busy && setFallback(null)}
+            onClose={() => setFallback(null)}
             footer={
               <>
-                <button className="btn" disabled={busy} onClick={() => setFallback(null)}>
+                <button className="btn" onClick={() => setFallback(null)}>
                   {t("button.cancel")}
                 </button>
                 <button
                   className="btn danger"
-                  disabled={busy}
                   onClick={() => void performDelete(fallback.paths, true)}
                 >
                   {t("dialog.delete.title")}
@@ -1206,14 +1178,11 @@ export default function ScanPage() {
             title={t("op_guard.title")}
             intro={t("op_guard.intro")}
             procs={lockPrompt.procs}
-            busy={busy}
-            onCancel={() => !busy && setLockPrompt(null)}
+            onCancel={() => setLockPrompt(null)}
             onCloseAndContinue={() => void retryLockedDelete()}
           />
         )}
       </Fade>
-
-      <BusyOverlay open={busy} label={busyText ?? ""} />
     </div>
   );
 }

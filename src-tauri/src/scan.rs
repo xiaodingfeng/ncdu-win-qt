@@ -812,17 +812,14 @@ impl ScanState {
             })
     }
 
+    /// Root path of the scanned tree, used to decide whether cleanup can reuse it.
+    pub(crate) fn root_path(&self) -> &str {
+        &self.root_path
+    }
+
     /// Entry lookup for modules outside the scan commands (cleanup, migrate).
     pub(crate) fn lookup_entry(&self, path: &Path) -> Option<NodeEntry> {
         self.find(path).map(|index| self.entry(index))
-    }
-
-    /// Every file in the scanned tree, used by the cleanup and duplicate scans.
-    pub(crate) fn file_entries(&self) -> Vec<NodeEntry> {
-        (0..self.arena.len() as u32)
-            .filter(|index| self.arena[*index as usize].kind == NodeKind::File)
-            .map(|index| self.entry(index))
-            .collect()
     }
 
     /// Visits every file without cloning the whole tree (memory friendly).
@@ -993,7 +990,6 @@ pub fn start_scan(
                     return;
                 }
                 let phase_name = match phase {
-                    mft::MftPhase::Enumerating => "enumerating",
                     mft::MftPhase::ReadingMft => "readingMft",
                     mft::MftPhase::BuildingTree => "buildingTree",
                 };

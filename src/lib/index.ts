@@ -43,6 +43,9 @@ export function indexSearch(args: IndexSearchArgs): Promise<IndexSearchResponse>
     offset: args.offset ?? null,
     limit: args.limit ?? null,
     caseSensitive: args.caseSensitive ?? null,
+    extensions: args.extensions ?? null,
+    minSize: args.minSize ?? null,
+    mtimeAfter: args.mtimeAfter ?? null,
   });
 }
 

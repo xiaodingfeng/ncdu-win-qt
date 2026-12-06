@@ -1,0 +1,312 @@
+/* ==========================================================================
+   "册页" — the interface is a bound sheet; six numbered dividers clip to its
+   right edge like index tabs. Selecting one turns the page.
+   Palette: warm paper, serif headings, flat ink rules.
+   ========================================================================== */
+
+body {
+  --bg: #ebe8df;
+  --surface: #f8f6ef;
+  --surface-alt: #efece2;
+  --surface-deep: #e2ded2;
+  --text: #26231d;
+  --text-sec: #575247;
+  --text-muted: #8a8375;
+  --primary: #8a6a4f;
+  --primary-hover: #75573f;
+  --primary-soft: #efe6da;
+  --accent: #8a6a4f;
+  --danger: #9a4a3d;
+  --warning: #856526;
+  --success: #4d6c55;
+  --border: #d8d2c4;
+  --border-light: #e5e0d5;
+  --scrollbar-thumb: #c6bfae;
+  --scrollbar-thumb-hover: #a9a18e;
+  --type-dir: #5c7d74;
+  --type-doc: #5b7089;
+  --type-image: #7d6c8e;
+  --type-video: #946a74;
+  --type-audio: #557360;
+  --type-archive: #8d7448;
+  --type-code: #52757d;
+  --type-exec: #946b4e;
+  --type-data: #626887;
+  --type-other: #837c6f;
+}
+
+[data-theme="dark"] body {
+  --bg: #171511;
+  --surface: #1f1c17;
+  --surface-alt: #28241d;
+  --surface-deep: #332e25;
+  --text: #eee9de;
+  --text-sec: #c4bcac;
+  --text-muted: #8e8779;
+  --primary: #c0a184;
+  --primary-hover: #d0b49a;
+  --primary-soft: #342c24;
+  --accent: #c0a184;
+  --danger: #c58b80;
+  --warning: #c0a06a;
+  --success: #94b09d;
+  --border: #353027;
+  --border-light: #2a261f;
+  --scrollbar-thumb: #423c31;
+  --scrollbar-thumb-hover: #5b5345;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  background: var(--bg);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 34px;
+  padding: 0 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.menubar-button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 2px;
+  color: var(--text-sec);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+/* --- Edge tabs ----------------------------------------------------------- */
+
+.sidebar.skin-tabs {
+  position: fixed;
+  top: 50%;
+  right: 0;
+  z-index: 35;
+  width: auto;
+  height: auto;
+  padding: 0;
+  display: block;
+  background: transparent;
+  border: 0;
+  transform: translateY(-50%);
+  transition: none;
+}
+
+.skin-tabs .sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.skin-tabs .sidebar-item {
+  width: 42px;
+  height: 88px;
+  padding: 9px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: translateX(14px);
+  transition: transform 0.18s ease, background 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+}
+
+.skin-tabs .sidebar-item::before {
+  content: attr(data-n);
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.skin-tabs .sidebar-item-icon {
+  display: none;
+}
+
+.skin-tabs .sidebar-item-label {
+  max-width: none;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.skin-tabs .sidebar-item:hover {
+  transform: translateX(2px);
+  background: var(--surface-alt);
+  color: var(--text-sec);
+}
+
+.skin-tabs .sidebar-item.active {
+  transform: translateX(0);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.skin-tabs .sidebar-item.active::before {
+  color: var(--primary-hover);
+}
+
+/* --- Bound sheet --------------------------------------------------------- */
+
+.app-content {
+  padding: 12px 36px 12px 12px;
+  background: var(--bg);
+}
+
+.page-slot.active {
+  width: 100%;
+  animation: paper-turn 0.26s ease both;
+}
+
+@keyframes paper-turn {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.overview-page,
+.ws-page {
+  position: relative;
+  padding: 20px 28px 26px 32px;
+  gap: 14px;
+  counter-reset: paper-sec;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.overview-page::before,
+.ws-page::before {
+  content: "";
+  position: absolute;
+  left: 24px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--border-light);
+  pointer-events: none;
+}
+
+.ov-page-head,
+.ws-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  padding: 15px 0;
+  border: 0;
+  border-top: 1px solid var(--border-light);
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-card-head h2 {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Numbered sections give the sheet the feel of a printed index. */
+.ov-card-head h2::before {
+  counter-increment: paper-sec;
+  content: counter(paper-sec, decimal-leading-zero) "  ";
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+}
+
+.ov-primary,
+.btn.primary {
+  border-radius: 2px;
+  background: var(--primary);
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-btn,
+.btn {
+  border-radius: 2px;
+}
+
+.path-input,
+.search-input,
+.select {
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.scan-page,
+.scan-toolbar {
+  background: var(--surface);
+}
+
+.scan-toolbar {
+  border-bottom-color: var(--border);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid var(--bg);
+}

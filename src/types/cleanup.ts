@@ -52,6 +52,14 @@ export interface CleanupFailure {
   message: string;
 }
 
+export interface ScanProgress {
+  scope: "categories" | "large";
+  phase: "discover" | "sizing" | "reading" | "collecting" | "done";
+  processed: number;
+  total: number;
+  current: string;
+}
+
 export interface DupProgress {
   phase: number;
   processed: number;

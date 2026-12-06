@@ -21,6 +21,8 @@ import type { LockingProcess } from "../types/locker";
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Renders the panel inline (as a page) instead of inside a modal. */
+  embedded?: boolean;
 }
 
 type Tab = "paths" | "apps";
@@ -51,7 +53,7 @@ interface LockPrompt {
   doneText: string;
 }
 
-export default function PathSyncDialog({ open: visible, onClose }: Props) {
+export default function PathSyncDialog({ open: visible, onClose, embedded = false }: Props) {
   const { t } = useI18n();
 
   const [tab, setTab] = useState<Tab>("paths");
@@ -274,25 +276,14 @@ export default function PathSyncDialog({ open: visible, onClose }: Props) {
       ? Math.min(100, Math.round((migration.copied / migration.total) * 100))
       : null;
 
-  const dialog = (
-    <Modal
-      title={t("app_sync.title")}
-      width={900}
-      resizable
-      className="modal-fill"
-      onClose={() => !busy && onClose()}
-      footer={
-        <>
-          <button className="btn" disabled={busy} onClick={onClose}>
-            {t("button.close")}
-          </button>
-        </>
-      }
-    >
+  const content = (
+    <>
       {/* 两个 TAB 共用同一行描述，保证切换时下方内容不跳动 */}
-      <p className="dialog-text muted pathsync-desc">
-        {tab === "paths" ? t("app_sync.desc") : t("app_move.tip")}
-      </p>
+      {!embedded && (
+        <p className="dialog-text muted pathsync-desc">
+          {tab === "paths" ? t("app_sync.desc") : t("app_move.tip")}
+        </p>
+      )}
 
       <div className="tab-strip pathtab-strip">
         <button
@@ -325,7 +316,14 @@ export default function PathSyncDialog({ open: visible, onClose }: Props) {
             </button>
           </div>
 
-          {loading && <div className="appmove-progress"><span>{t("app_sync.rescan")}…</span></div>}
+          {loading && (
+            <div className="appmove-progress">
+              <span>{t("app_sync.rescan")}…</span>
+              <div className="progress-track">
+                <span className="indeterminate" />
+              </div>
+            </div>
+          )}
           {error && <div className="appmove-error">{error}</div>}
           {info && <div className="appmove-info">{info}</div>}
 
@@ -509,8 +507,31 @@ export default function PathSyncDialog({ open: visible, onClose }: Props) {
           />
         )}
       </Fade>
-    </Modal>
+    </>
   );
 
-  return <Fade show={visible}>{dialog}</Fade>;
+  if (embedded) {
+    return visible ? <div className="pathsync-page">{content}</div> : null;
+  }
+
+  return (
+    <Fade show={visible}>
+      <Modal
+        title={t("app_sync.title")}
+        width={900}
+        resizable
+        className="modal-fill"
+        onClose={() => !busy && onClose()}
+        footer={
+          <>
+            <button className="btn" disabled={busy} onClick={onClose}>
+              {t("button.close")}
+            </button>
+          </>
+        }
+      >
+        {content}
+      </Modal>
+    </Fade>
+  );
 }

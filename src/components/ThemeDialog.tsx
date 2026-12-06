@@ -1,15 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../context/I18nContext";
 import { useSettings } from "../context/SettingsContext";
 import { SHELL_TEXT } from "../i18n/shell";
 import Modal from "./Modal";
 import Fade from "./Fade";
 import ColorField from "./ui/ColorField";
-import { DARK_PALETTE, LIGHT_PALETTE } from "../theme";
+import { resolveThemeBase } from "../theme";
+import type { SkinId } from "../skins";
+import { paletteFor, type ThemeBase } from "../skins/palettes";
+import { getCustomColors, type CustomColorStore } from "../skins/customColors";
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  skin?: SkinId;
+  customColors: CustomColorStore;
+  onCustomColorsChange: (
+    skin: SkinId,
+    base: ThemeBase,
+    colors: Record<string, string>,
+  ) => void;
 }
 
 const GROUPS: { key: string; tokens: string[] }[] = [
@@ -27,41 +37,72 @@ const GROUPS: { key: string; tokens: string[] }[] = [
   },
 ];
 
-export default function ThemeDialog({ open, onClose }: Props) {
+type Drafts = Record<ThemeBase, Record<string, string>>;
+
+export default function ThemeDialog({
+  open,
+  onClose,
+  skin,
+  customColors,
+  onCustomColorsChange,
+}: Props) {
   const { t, language } = useI18n();
   const { settings, update } = useSettings();
   const shell = SHELL_TEXT[language];
-  const [base, setBase] = useState<"light" | "dark">("light");
-  const [colors, setColors] = useState<Record<string, string>>({});
+  const activeSkin: SkinId = skin ?? "classic";
+  const [base, setBase] = useState<ThemeBase>("light");
+  const [drafts, setDrafts] = useState<Drafts>({ light: {}, dark: {} });
 
+  // Seed the editor from the active skin's own palette each time it opens.
   useEffect(() => {
     if (!open || !settings) return;
-    const custom = settings.customTheme;
-    setBase(custom?.base ?? (settings.theme === "dark" ? "dark" : "light"));
-    setColors(custom?.colors ?? {});
-  }, [open, settings]);
+    setBase(resolveThemeBase(settings.theme, settings.customTheme));
+    setDrafts({
+      light: { ...getCustomColors(customColors, activeSkin, "light") },
+      dark: { ...getCustomColors(customColors, activeSkin, "dark") },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeSkin]);
 
-  const palette = useMemo(
-    () => (base === "dark" ? DARK_PALETTE : LIGHT_PALETTE),
-    [base],
-  );
+  const palette = paletteFor(activeSkin, base);
+  const colors = drafts[base];
+
+  const chooseBase = (next: ThemeBase) => {
+    setBase(next);
+    // While custom colours are active, preview the other base right away.
+    if (settings?.theme === "custom") {
+      update({ theme: "custom", customTheme: { base: next, colors: drafts[next] } });
+    }
+  };
 
   const setToken = (token: string, value: string) => {
-    setColors((previous) => ({ ...previous, [token]: value }));
+    setDrafts((previous) => ({
+      ...previous,
+      [base]: { ...previous[base], [token]: value },
+    }));
   };
 
   const resetToken = (token: string) => {
-    setColors((previous) => {
-      const next = { ...previous };
-      delete next[token];
-      return next;
-    });
+    const next = { ...drafts[base] };
+    delete next[token];
+    setDrafts((previous) => ({ ...previous, [base]: next }));
+    onCustomColorsChange(activeSkin, base, next);
   };
 
-  const resetAll = () => setColors({});
+  const resetAll = () => {
+    setDrafts((previous) => ({ ...previous, [base]: {} }));
+    // Commit immediately so "restore defaults" visibly takes effect.
+    onCustomColorsChange(activeSkin, base, {});
+    if (settings?.theme === "custom") {
+      update({ theme: "custom", customTheme: { base, colors: {} } });
+    }
+  };
 
   const apply = () => {
-    update({ theme: "custom", customTheme: { base, colors } });
+    for (const themeBase of ["light", "dark"] as ThemeBase[]) {
+      onCustomColorsChange(activeSkin, themeBase, drafts[themeBase]);
+    }
+    update({ theme: "custom", customTheme: { base, colors: drafts[base] } });
     onClose();
   };
 
@@ -93,13 +134,13 @@ export default function ThemeDialog({ open, onClose }: Props) {
             <span>{t("menu.theme")}</span>
             <button
               className={`btn small ${base === "light" ? "primary" : ""}`}
-              onClick={() => setBase("light")}
+              onClick={() => chooseBase("light")}
             >
               {t("theme.light")}
             </button>
             <button
               className={`btn small ${base === "dark" ? "primary" : ""}`}
-              onClick={() => setBase("dark")}
+              onClick={() => chooseBase("dark")}
             >
               {t("theme.dark")}
             </button>

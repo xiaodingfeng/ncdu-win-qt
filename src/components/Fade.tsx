@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+const FadeVisibleContext = createContext(true);
+
+/** Lets portalled overlays follow the wrapper's fade-in/fade-out cycle. */
+export function useFadeVisible(): boolean {
+  return useContext(FadeVisibleContext);
+}
 
 interface FadeProps {
   show: boolean;
@@ -44,7 +51,9 @@ export default function Fade({ show, children, duration = 140 }: FadeProps) {
   if (!mounted) return null;
   return (
     <div className={`fade-layer ${visible ? "is-visible" : ""}`}>
-      {show ? children : lastChildren.current}
+      <FadeVisibleContext.Provider value={visible}>
+        {show ? children : lastChildren.current}
+      </FadeVisibleContext.Provider>
     </div>
   );
 }

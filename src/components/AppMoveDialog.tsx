@@ -16,7 +16,13 @@ import {
   subscribeAppMove,
 } from "../lib/appmove";
 import { closeLockingProcesses, lockedProcesses } from "../lib/locker";
-import type { AppDir, MoveFinished, MoveItemResult, MoveProgress } from "../types/appmove";
+import type {
+  AppDir,
+  MoveFinished,
+  MoveItemResult,
+  MoveProgress,
+  ScanProgress,
+} from "../types/appmove";
 import type { LockingProcess } from "../types/locker";
 
 type Filter = "all" | "normal" | "moved" | "residue";
@@ -66,6 +72,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
 
   const [dirs, setDirs] = useState<AppDir[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -93,6 +100,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
 
   const scan = useCallback(async () => {
     setScanning(true);
+    setScanProgress(null);
     setError(null);
     try {
       const list = await scanAppDirs(customRoots.length > 0 ? customRoots : undefined);
@@ -108,6 +116,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       setError(String(err));
     } finally {
       setScanning(false);
+      setScanProgress(null);
     }
   }, [customRoots]);
 
@@ -124,6 +133,9 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
     void subscribeAppMove({
       onProgress: (payload) => {
         if (!disposed) setProgress(payload);
+      },
+      onScanProgress: (payload) => {
+        if (!disposed) setScanProgress(payload);
       },
       onFinished: (payload) => {
         if (disposed) return;
@@ -195,6 +207,40 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       const next = new Set(previous);
       for (const path of done) next.delete(path);
       return next;
+    });
+  };
+
+  /** Applies finished operations to the loaded rows without rescanning. */
+  const applyOutcome = (
+    kind: "move" | "restore" | "residue",
+    items: MoveItemResult[],
+    root?: string,
+  ) => {
+    const done = new Set(items.filter((item) => item.ok).map((item) => item.path));
+    if (!done.size) return;
+    setDirs((previous) => {
+      if (kind === "residue") return previous.filter((dir) => !done.has(dir.path));
+      return previous.map((dir) => {
+        if (!done.has(dir.path)) return dir;
+        if (kind === "move") {
+          return {
+            ...dir,
+            state: "moved",
+            linked: true,
+            moved: true,
+            linkTarget: root ? targetPathFor(dir.path, root) : dir.linkTarget,
+          };
+        }
+        return {
+          ...dir,
+          state: "normal",
+          linked: false,
+          moved: false,
+          linkTarget: "",
+          backup: "",
+          residue: false,
+        };
+      });
     });
   };
 
@@ -348,6 +394,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       const outcome = await wait;
       setResults(outcome);
       dropMoved(outcome.items);
+      applyOutcome("move", outcome.items, root);
       await inspectLocks(
         outcome.items,
         t("app_move.locked_fail_intro", { name: moveTargets[0]?.name ?? "" }),
@@ -360,7 +407,6 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       setBusy(null);
       setProgress(null);
       restoreWindowFocus();
-      void scan();
     }
   };
 
@@ -431,6 +477,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       }
       setResults(collected);
       dropMoved(collected.items);
+      applyOutcome("restore", collected.items);
       await inspectLocks(
         collected.items,
         t("app_move.locked_fail_intro", { name: restoreTargets[0]?.name ?? "" }),
@@ -443,7 +490,6 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       setBusy(null);
       setProgress(null);
       restoreWindowFocus();
-      void scan();
     }
   };
 
@@ -468,13 +514,13 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       const outcome = await wait;
       setResults(outcome);
       dropMoved(outcome.items);
+      applyOutcome("residue", outcome.items);
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(null);
       setProgress(null);
       restoreWindowFocus();
-      void scan();
     }
   };
 
@@ -488,6 +534,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       const outcome = await wait;
       setResults(outcome);
       dropMoved(outcome.items);
+      applyOutcome("restore", outcome.items);
       await inspectLocks(
         outcome.items,
         t("app_move.locked_fail_intro", { name: dir.name }),
@@ -500,7 +547,6 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       setBusy(null);
       setProgress(null);
       restoreWindowFocus();
-      void scan();
     }
   };
 
@@ -513,13 +559,13 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
       const outcome = await wait;
       setResults(outcome);
       dropMoved(outcome.items);
+      applyOutcome("residue", outcome.items);
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(null);
       setProgress(null);
       restoreWindowFocus();
-      void scan();
     }
   };
 
@@ -654,9 +700,39 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
             {t("cleanup.deselect_all")}
           </button>
           <button className="btn small" onClick={() => void scan()} disabled={busy !== null || scanning}>
-            {scanning ? t("app_move.scanning", { done: 0, total: 0 }) : t("app_move.scan")}
+            {scanning ? t("app_move.scanning_short") : t("app_move.scan")}
           </button>
         </div>
+
+        {scanning && (
+          <div className="appmove-progress">
+            <span>
+              {scanProgress && scanProgress.total > 0
+                ? t("app_move.scanning_detail", {
+                    done: scanProgress.done,
+                    total: scanProgress.total,
+                  })
+                : t("app_move.scanning_short")}
+            </span>
+            {scanProgress?.path && (
+              <span className="mono appmove-progress-path">{scanProgress.path}</span>
+            )}
+            <div className="progress-track">
+              {scanProgress && scanProgress.total > 0 ? (
+                <span
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round((scanProgress.done / scanProgress.total) * 100),
+                    )}%`,
+                  }}
+                />
+              ) : (
+                <span className="indeterminate" />
+              )}
+            </div>
+          </div>
+        )}
 
         {checking && (
           <div className="appmove-progress">
@@ -690,7 +766,7 @@ export default function AppMoveDialog({ open: visible, onClose, embedded = false
           </div>
           {visibleDirs.length === 0 && (
             <div className="appmove-empty">
-              {scanning ? t("app_move.scanning", { done: 0, total: 0 }) : t("app_move.filter_empty")}
+              {scanning ? t("app_move.scanning_short") : t("app_move.filter_empty")}
             </div>
           )}
           {visibleDirs.map((dir) => (

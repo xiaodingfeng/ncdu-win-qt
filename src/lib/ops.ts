@@ -19,8 +19,12 @@ export interface FileTimes {
   accessed: number | null;
 }
 
-export function deletePaths(paths: string[], permanent: boolean): Promise<DeleteResult> {
-  return invoke<DeleteResult>("delete_paths", { paths, permanent });
+export function deletePaths(
+  paths: string[],
+  permanent: boolean,
+  taskId?: string,
+): Promise<DeleteResult> {
+  return invoke<DeleteResult>("delete_paths", { paths, permanent, taskId: taskId ?? null });
 }
 
 export function openPath(path: string): Promise<void> {

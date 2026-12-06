@@ -69,6 +69,8 @@ pub struct ScanPrefs {
     pub cleanup_categories: bool,
     pub cleanup_large: bool,
     pub cleanup_duplicates: bool,
+    /// Minimum size (MB) for the cleanup "large files" list.
+    pub large_file_min_mb: u64,
 }
 
 impl Default for ScanPrefs {
@@ -79,6 +81,7 @@ impl Default for ScanPrefs {
             cleanup_categories: true,
             cleanup_large: true,
             cleanup_duplicates: true,
+            large_file_min_mb: 100,
         }
     }
 }
@@ -136,10 +139,7 @@ impl Default for IndexPrefs {
         Self {
             enabled: true,
             volumes: Vec::new(),
-            excludes: vec![
-                "$Recycle.Bin".to_string(),
-                "System Volume Information".to_string(),
-            ],
+            excludes: Vec::new(),
             memory_budget_mb: 1024,
             max_entries: 8_000_000,
             realtime: true,
@@ -152,6 +152,8 @@ fn default_language() -> String {    let locale = RegKey::predef(HKEY_CURRENT_US
         .and_then(|key| key.get_value::<String, _>("LocaleName"));
     match locale {
         Ok(name) if name.to_lowercase().starts_with("zh") => "zh".to_string(),
+        Ok(name) if name.to_lowercase().starts_with("ja") => "ja".to_string(),
+        Ok(name) if name.to_lowercase().starts_with("ko") => "ko".to_string(),
         Ok(_) => "en".to_string(),
         Err(_) => "zh".to_string(),
     }
@@ -222,6 +224,24 @@ pub fn load_or_init(app: &AppHandle) -> Result<AppSettings, String> {
         save(app, &fresh)?;
         fresh
     };
+
+    // Older builds excluded these two names by default, which made overview
+    // totals disagree with the scanner. Treat that exact pair as the legacy
+    // default and drop it so both views cover the same entries.
+    if settings.index.excludes.len() == 2
+        && settings
+            .index
+            .excludes
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("$Recycle.Bin"))
+        && settings
+            .index
+            .excludes
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("System Volume Information"))
+    {
+        settings.index.excludes.clear();
+    }
 
     settings.ai.has_api_key = has_stored_api_key();
     Ok(settings)

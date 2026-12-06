@@ -4,6 +4,7 @@ use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
@@ -76,6 +77,14 @@ pub struct MoveProgress {
     pub path: String,
     pub phase: String,
     pub percent: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub done: u32,
+    pub total: u32,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -367,11 +376,11 @@ fn matches_installed(folder: &str, installed: &[String]) -> bool {
     })
 }
 
-fn collect_dirs(root: &Path) -> Vec<AppDir> {
+fn list_dirs(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
     };
-    let paths: Vec<PathBuf> = entries
+    entries
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
@@ -387,48 +396,57 @@ fn collect_dirs(root: &Path) -> Vec<AppDir> {
                 None
             }
         })
-        .collect();
+        .collect()
+}
+
+/// Sizes the given top-level folders in parallel. `on_done` fires once per
+/// folder so the UI can render a real progress bar instead of a spinner.
+fn collect_dirs(paths: &[PathBuf], on_done: &(dyn Fn(&Path) + Sync)) -> Vec<AppDir> {
     paths
         .par_iter()
         .filter_map(|path| {
-            let name = path.file_name()?.to_string_lossy().into_owned();
-            let lower = name.to_lowercase();
-            if is_reparse(path) {
-                let target = link_target(path);
-                return Some(AppDir {
+            let result = (|| -> Option<AppDir> {
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                let lower = name.to_lowercase();
+                if is_reparse(path) {
+                    let target = link_target(path);
+                    return Some(AppDir {
+                        path: path.to_string_lossy().into_owned(),
+                        name,
+                        size: dir_size(Path::new(&target)),
+                        linked: true,
+                        link_target: target,
+                        moved: true,
+                        installed: false,
+                        residue: false,
+                        backup: String::new(),
+                        state: "moved".to_string(),
+                        error: None,
+                    });
+                }
+                if SKIP_NAMES.contains(&lower.as_str())
+                    || lower == "ncduwin"
+                    || lower == "cn.fengzhengx.ncduwin"
+                    || lower.starts_with('.')
+                {
+                    return None;
+                }
+                Some(AppDir {
                     path: path.to_string_lossy().into_owned(),
                     name,
-                    size: dir_size(Path::new(&target)),
-                    linked: true,
-                    link_target: target,
-                    moved: true,
+                    size: dir_size(path),
+                    linked: false,
+                    link_target: String::new(),
+                    moved: false,
                     installed: false,
                     residue: false,
                     backup: String::new(),
-                    state: "moved".to_string(),
+                    state: "normal".to_string(),
                     error: None,
-                });
-            }
-            if SKIP_NAMES.contains(&lower.as_str())
-                || lower == "ncduwin"
-                || lower == "cn.fengzhengx.ncduwin"
-                || lower.starts_with('.')
-            {
-                return None;
-            }
-            Some(AppDir {
-                path: path.to_string_lossy().into_owned(),
-                name,
-                size: dir_size(path),
-                linked: false,
-                link_target: String::new(),
-                moved: false,
-                installed: false,
-                residue: false,
-                backup: String::new(),
-                state: "normal".to_string(),
-                error: None,
-            })
+                })
+            })();
+            on_done(path);
+            result
         })
         .collect()
 }
@@ -442,15 +460,21 @@ pub fn appmove_default_roots() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub async fn scan_app_dirs(custom_roots: Option<Vec<String>>) -> Result<Vec<AppDir>, String> {
+pub async fn scan_app_dirs(
+    app: AppHandle,
+    custom_roots: Option<Vec<String>>,
+) -> Result<Vec<AppDir>, String> {
     // Directory sizing walks the whole tree, so it must not run on the UI
     // thread (a synchronous command blocks the WebView and freezes the app).
-    tauri::async_runtime::spawn_blocking(move || scan_app_dirs_inner(custom_roots))
+    tauri::async_runtime::spawn_blocking(move || scan_app_dirs_inner(&app, custom_roots))
         .await
         .map_err(|err| err.to_string())?
 }
 
-fn scan_app_dirs_inner(custom_roots: Option<Vec<String>>) -> Result<Vec<AppDir>, String> {
+fn scan_app_dirs_inner(
+    app: &AppHandle,
+    custom_roots: Option<Vec<String>>,
+) -> Result<Vec<AppDir>, String> {
     let roots: Vec<PathBuf> = match custom_roots {
         Some(list) if !list.is_empty() => list.into_iter().map(PathBuf::from).collect(),
         _ => {
@@ -476,8 +500,38 @@ fn scan_app_dirs_inner(custom_roots: Option<Vec<String>>) -> Result<Vec<AppDir>,
     let mut seen: HashSet<String> = HashSet::new();
     let mut dirs: Vec<AppDir> = Vec::new();
 
-    for root in &roots {
-        let mut entries = collect_dirs(root);
+    // Enumerate first so the frontend knows the total before sizing starts;
+    // sizing every app folder is the slow part users need progress for.
+    let root_entries: Vec<(PathBuf, Vec<PathBuf>)> = roots
+        .iter()
+        .map(|root| (root.clone(), list_dirs(root)))
+        .collect();
+    let total: u32 = root_entries
+        .iter()
+        .map(|(_, paths)| paths.len() as u32)
+        .sum();
+    let done = AtomicUsize::new(0);
+    let _ = app.emit(
+        "appmove://scan-progress",
+        ScanProgress {
+            done: 0,
+            total,
+            path: String::new(),
+        },
+    );
+
+    for (root, paths) in &root_entries {
+        let mut entries = collect_dirs(paths, &|path| {
+            let finished = done.fetch_add(1, Ordering::Relaxed) as u32 + 1;
+            let _ = app.emit(
+                "appmove://scan-progress",
+                ScanProgress {
+                    done: finished,
+                    total,
+                    path: path.to_string_lossy().into_owned(),
+                },
+            );
+        });
         for dir in entries.iter_mut() {
             dir.installed = matches_installed(&dir.name, &installed);
             seen.insert(normalize(&dir.path));
@@ -625,6 +679,18 @@ fn discard_tree(path: &Path) -> bool {
     fs::remove_dir_all(path).is_ok()
 }
 
+/// Deletion right after robocopy can fail while handles are still closing;
+/// retry briefly so a finished restore does not leave the target tree behind.
+fn discard_tree_retry(path: &Path) -> bool {
+    for attempt in 0..3 {
+        if discard_tree(path) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150 * (attempt + 1)));
+    }
+    false
+}
+
 fn create_junction(link: &Path, target: &Path) -> Result<(), String> {
     let output = Command::new("cmd.exe")
         .args(["/C", "mklink", "/J"])
@@ -687,8 +753,16 @@ fn move_one(source: &Path, target_root: &Path, journal: &mut Journal) -> Result<
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_else(|| "AppData".to_string());
     let target = target_root.join(&parent).join(&name);
+    let source_size = dir_size(source);
     if target.exists() && fs::read_dir(&target).map(|mut dir| dir.next().is_some()).unwrap_or(false) {
-        return Err(format!("app_move.target_exists|{}", target.to_string_lossy()));
+        // A previous restore may have failed to delete the copied tree. When
+        // the leftover is an exact copy (or only empty folders), recycle it so
+        // the move can proceed instead of reporting a name conflict.
+        let (target_size, target_files) = dir_stats(&target);
+        let stale = target_files == 0 || target_size == source_size;
+        if !stale || !discard_tree_retry(&target) {
+            return Err(format!("app_move.target_exists|{}", target.to_string_lossy()));
+        }
     }
     if normalize(&target.to_string_lossy()).starts_with(&format!("{}/", normalize(&source.to_string_lossy()))) {
         return Err("app_move.fail_invalid".to_string());
@@ -704,7 +778,6 @@ fn move_one(source: &Path, target_root: &Path, journal: &mut Journal) -> Result<
     });
     save_journal(journal);
 
-    let source_size = dir_size(source);
     if let Err(err) = run_robocopy(source, &target) {
         return Err(err);
     }
@@ -749,7 +822,7 @@ fn move_one(source: &Path, target_root: &Path, journal: &mut Journal) -> Result<
     save_journal(journal);
 
     // Best effort: lingering locks leave a residue folder the panel can clean.
-    if !discard_tree(&backup) {
+    if !discard_tree_retry(&backup) {
         return Ok("app_move.done_residue".to_string());
     }
     journal.entries.retain(|entry| normalize(&entry.source) != normalize(&source.to_string_lossy()));
@@ -996,7 +1069,7 @@ fn restore_core(source: &Path) -> Result<String, String> {
     }
     crate::locker::remove_dont_delete_marker(&real_source.to_string_lossy());
     // Best effort: the restored copy is already in place.
-    let _ = discard_tree(&target_path);
+    let _ = discard_tree_retry(&target_path);
     Ok("app_move.state_normal".to_string())
 }
 

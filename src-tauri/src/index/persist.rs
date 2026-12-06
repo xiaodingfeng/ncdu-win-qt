@@ -18,7 +18,7 @@ use xxhash_rust::xxh3::{self, Xxh3};
 use super::model::Index;
 
 const MAGIC: &[u8; 8] = b"NCDUIDX2";
-const VERSION: u32 = 3;
+const VERSION: u32 = 5;
 const HEADER_LEN: usize = 256;
 const CHECKSUM_OFFSET: usize = 168;
 

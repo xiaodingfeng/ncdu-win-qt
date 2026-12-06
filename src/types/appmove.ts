@@ -22,6 +22,13 @@ export interface MoveProgress {
   percent: number;
 }
 
+/** Progress emitted while the app-directory scan sizes folders. */
+export interface ScanProgress {
+  done: number;
+  total: number;
+  path: string;
+}
+
 export interface MoveItemResult {
   path: string;
   ok: boolean;

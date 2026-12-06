@@ -10,6 +10,7 @@ mod locker;
 mod mft;
 mod misc;
 mod ops;
+mod overview;
 mod scan;
 mod settings;
 mod sysopt;
@@ -105,6 +106,7 @@ pub fn run() {
         .manage(cleanup::CleanupStore::default())
         .manage(appsync::AppSyncState::default())
         .manage(index::store::IndexStore::default())
+        .manage(overview::OverviewCache::default())
         .setup(|app| {
             log::info!(
                 "NcduWin {} starting",
@@ -189,7 +191,14 @@ pub fn run() {
             index::commands::index_cancel,
             index::commands::index_search,
             index::commands::index_diagnose,
-            index::commands::index_clear
+            index::commands::index_clear,
+            overview::overview_get_summary,
+            overview::overview_get_volumes,
+            overview::overview_get_file_types,
+            overview::overview_get_directory_top,
+            overview::overview_get_treemap,
+            overview::overview_get_history,
+            overview::overview_refresh_stats
         ])
         .run(tauri::generate_context!())
         .expect("error while running NcduWin");

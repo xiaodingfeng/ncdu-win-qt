@@ -1,7 +1,7 @@
 // Cross-layer contract with src-tauri/src/settings.rs.
 // Rust serializes with #[serde(rename_all = "camelCase")].
 
-export type Language = "zh" | "en";
+export type Language = "zh" | "en" | "ja" | "ko";
 export type ThemeMode = "light" | "dark" | "system" | "custom";
 
 export interface CustomTheme {
@@ -16,6 +16,8 @@ export interface ScanPrefs {
   cleanupCategories: boolean;
   cleanupLarge: boolean;
   cleanupDuplicates: boolean;
+  /** Minimum size (MB) for the cleanup "large files" list. */
+  largeFileMinMb: number;
 }
 
 export interface MoveScanPrefs {
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     cleanupCategories: true,
     cleanupLarge: true,
     cleanupDuplicates: true,
+    largeFileMinMb: 100,
   },
   defaultMovePath: "",
   moveScan: { customDirs: [], scopeIndex: 0, lastTargetRoot: "" },

@@ -1,21 +1,17 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../context/I18nContext";
 import { subscribeScanProgress } from "../lib/scan";
-import { formatCount, formatDuration, formatSize } from "../lib/format";
-import type { NodeEntry, ScanProgress, ScanSummary } from "../types/scan";
+import { formatCount, formatDuration } from "../lib/format";
+import type { ScanProgress } from "../types/scan";
 
 interface StatusBarProps {
   scanning: boolean;
   cancelling: boolean;
   error: string | null;
   notice: string | null;
-  results: NodeEntry[] | null;
-  query: string;
-  current: NodeEntry | null;
-  summary: ScanSummary | null;
-  diskText: string;
-  indexBadge: string;
-  onGlobalSearch: () => void;
+  selectedCount: number;
+  /** Elapsed time of the last finished scan, kept visible while idle. */
+  elapsedMs?: number | null;
 }
 
 export default function StatusBar({
@@ -23,13 +19,8 @@ export default function StatusBar({
   cancelling,
   error,
   notice,
-  results,
-  query,
-  current,
-  summary,
-  diskText,
-  indexBadge,
-  onGlobalSearch,
+  selectedCount,
+  elapsedMs = null,
 }: StatusBarProps) {
   const { t } = useI18n();
   const [progress, setProgress] = useState<ScanProgress | null>(null);
@@ -56,60 +47,28 @@ export default function StatusBar({
   const statusText = (() => {
     if (error) return error;
     if (scanning) {
-      if (progress?.engine === "mft") {
-        const phase =
-          progress.phase === "enumerating"
+      const phase =
+        progress?.engine === "mft"
+          ? progress.phase === "enumerating"
             ? t("scan.phase.enumerating")
             : progress.phase === "readingMft"
               ? t("scan.phase.reading_mft")
               : progress.phase === "buildingTree"
                 ? t("scan.phase.building_tree")
-                : t("scan.engine_mft");
-        const count = progress.count ? ` (${formatCount(progress.count)})` : "";
-        let text = `${phase}${count}`;
-        if (progress.elapsedMs != null) {
-          text += ` · ${formatDuration(progress.elapsedMs, t)}`;
-        }
-        return text;
-      }
-      const target = progress?.path || current?.path || "";
-      let text = cancelling ? t("status.cancelling") : t("status.scanning", { path: target });
-      if (progress?.elapsedMs != null) {
-        text += ` · ${formatDuration(progress.elapsedMs, t)}`;
-      }
-      if (progress?.filesPerSec != null) {
-        text += ` · ${t("status.throughput", { n: formatCount(progress.filesPerSec) })}`;
-      }
-      return text;
+                : t("scan.engine_mft")
+          : cancelling
+            ? t("status.cancelling")
+            : t("status.scanning", { path: progress?.path ?? "" });
+      const count = progress?.count ? ` (${formatCount(progress.count)})` : "";
+      const time =
+        progress?.elapsedMs != null ? ` · ${formatDuration(progress.elapsedMs, t)}` : "";
+      return `${phase}${count}${time}`;
     }
     if (notice) return notice;
-    if (results) return t("status.search_results", { query: query.trim(), n: results.length });
-    if (current) {
-      const isRoot = summary?.path === current.path;
-      if (isRoot && summary) {
-        return t("status.scanned", {
-          path: current.path,
-          size: formatSize(summary.size),
-          files: formatCount(summary.files),
-          folders: formatCount(summary.folders),
-          time: formatDuration(summary.elapsedMs, t),
-        });
-      }
-      return t("status.current", {
-        path: current.path,
-        size: formatSize(current.size),
-        files: formatCount(current.fileCount),
-        folders: formatCount(current.dirCount),
-      });
+    if (elapsedMs != null && elapsedMs > 0) {
+      return t("status.ready_elapsed", { time: formatDuration(elapsedMs, t) });
     }
     return t("status.ready");
-  })();
-
-  const engineText = (() => {
-    const engine = scanning ? progress?.engine : summary?.engine;
-    if (engine === "mft") return t("scan.engine_mft");
-    if (engine === "walk") return t("scan.engine_walk");
-    return "";
   })();
 
   return (
@@ -117,19 +76,11 @@ export default function StatusBar({
       <span className="status-text" title={statusText}>
         {statusText}
       </span>
-      {engineText && (
-        <span className="status-engine" title={t("scan.engine_tip")}>
-          {engineText}
+      {selectedCount > 0 && (
+        <span className="status-selected">
+          {t("page.scan.selected", { n: formatCount(selectedCount) })}
         </span>
       )}
-      <button
-        className="status-index"
-        title={t("search_global.title")}
-        onClick={onGlobalSearch}
-      >
-        {indexBadge}
-      </button>
-      <span className="status-disk">{diskText}</span>
     </footer>
   );
 }

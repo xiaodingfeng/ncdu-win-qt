@@ -1,0 +1,369 @@
+/* ==========================================================================
+   "卷轴" — pages become chapters read left to right. Two edge arrows step
+   between them; a floating ticket opens the chapter index.
+   Palette: cool white, slate ink, magazine whitespace.
+   ========================================================================== */
+
+body {
+  --bg: #fbfbfa;
+  --surface: #ffffff;
+  --surface-alt: #f2f3f4;
+  --surface-deep: #e7e9eb;
+  --text: #22272c;
+  --text-sec: #4e555c;
+  --text-muted: #8a9096;
+  --primary: #4f6b8a;
+  --primary-hover: #415a75;
+  --primary-soft: #e9edf2;
+  --accent: #4f6b8a;
+  --danger: #9d4a45;
+  --warning: #88682a;
+  --success: #466956;
+  --border: #e0e3e6;
+  --border-light: #eef0f2;
+  --scrollbar-thumb: #d1d5d9;
+  --scrollbar-thumb-hover: #b5bac0;
+  --type-dir: #537a77;
+  --type-doc: #587190;
+  --type-image: #786c92;
+  --type-video: #916b78;
+  --type-audio: #527260;
+  --type-archive: #8b7448;
+  --type-code: #4f737d;
+  --type-exec: #926a4e;
+  --type-data: #626a8e;
+  --type-other: #7d838a;
+}
+
+[data-theme="dark"] body {
+  --bg: #16181a;
+  --surface: #1d2023;
+  --surface-alt: #262a2e;
+  --surface-deep: #31363b;
+  --text: #e8eaec;
+  --text-sec: #b7bdc3;
+  --text-muted: #7f868d;
+  --primary: #93a8bf;
+  --primary-hover: #a8bcd2;
+  --primary-soft: #252d36;
+  --accent: #93a8bf;
+  --danger: #c78c87;
+  --warning: #b99d6c;
+  --success: #8cb19c;
+  --border: #2e3338;
+  --border-light: #25292d;
+  --scrollbar-thumb: #373d43;
+  --scrollbar-thumb-hover: #4f565e;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  background: var(--bg);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+/* --- Menu bar ------------------------------------------------------------ */
+
+.menubar {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.menubar-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 2px;
+  color: var(--text-muted);
+}
+
+.menubar-button:hover,
+.menubar-button.active {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+/* --- Edge controls ------------------------------------------------------- */
+
+.sidebar.skin-pager {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  width: auto;
+  height: auto;
+  padding: 0;
+  display: block;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.pager-arrow {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pager-arrow.prev {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.pager-arrow.next {
+  right: 0;
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.pager-arrow:hover {
+  background: var(--surface-alt);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.pager-arrow svg {
+  width: 18px;
+  height: 18px;
+}
+
+.pager-ticket {
+  position: fixed;
+  top: 44px;
+  right: 16px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text-sec);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.pager-ticket:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.pager-ticket-no {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.pager-ticket-name {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.pager-ticket-total {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.pager-index {
+  position: fixed;
+  top: 88px;
+  right: 16px;
+  z-index: 36;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  pointer-events: auto;
+  animation: pager-menu-in 0.14s ease both;
+}
+
+@keyframes pager-menu-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.pager-index-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-sec);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pager-index-row:last-child {
+  border-bottom: 0;
+}
+
+.pager-index-row span {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pager-index-row:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.pager-index-row.active {
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+/* --- Chapter column ------------------------------------------------------ */
+
+.app-content {
+  padding: 56px 52px 20px;
+  background: var(--bg);
+}
+
+.page-slot.active {
+  width: 100%;
+  margin: 0;
+  animation: pager-slide 0.24s ease both;
+}
+
+@keyframes pager-slide {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.overview-page,
+.ws-page {
+  padding: 24px 20px 26px;
+  gap: 14px;
+  background: transparent;
+}
+
+/* Magazine rhythm: a marked lead column and rules between features. */
+@media (min-width: 1181px) {
+  .ov-grid-main {
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  }
+
+  .ov-grid-bottom {
+    gap: 0 24px;
+  }
+
+  .ov-grid-bottom > .ov-card + .ov-card {
+    border-left: 1px solid var(--border);
+    padding-left: 22px;
+  }
+}
+
+.ov-hero {
+  border-left: 3px solid var(--primary);
+  padding-left: 18px;
+}
+
+.ov-page-head,
+.ws-head {
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--text);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 29px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ov-card,
+.ov-hero,
+.ws-card,
+.cleanup-card {
+  padding: 16px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-card-head h2 {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ov-primary,
+.btn.primary {
+  border-radius: 2px;
+  background: var(--primary);
+  background-image: none;
+  box-shadow: none;
+}
+
+.ov-btn,
+.btn,
+.path-input,
+.search-input,
+.select {
+  border-radius: 2px;
+}
+
+.scan-page,
+.scan-toolbar {
+  background: transparent;
+}
+
+.scan-toolbar {
+  border-bottom-color: var(--border);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid var(--bg);
+}

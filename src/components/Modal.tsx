@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../context/I18nContext";
+import { useFadeVisible } from "./Fade";
 
 const iconBase = {
   width: 15,
@@ -59,6 +61,7 @@ export default function Modal({
   onClose,
 }: ModalProps) {
   const { t } = useI18n();
+  const fadeVisible = useFadeVisible();
   const [maximized, setMaximized] = useState(false);
   const [animating, setAnimating] = useState(false);
   const animationTimer = useRef<number | null>(null);
@@ -79,8 +82,14 @@ export default function Modal({
     animationTimer.current = window.setTimeout(() => setAnimating(false), 220);
   };
 
-  return (
-    <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+  // A portal keeps the fixed overlay anchored to the viewport. Rendering it
+  // inside page containers let their overflow/transform clip the backdrop so
+  // some dialogs only darkened part of the window.
+  return createPortal(
+    <div
+      className={`modal-overlay ${fadeVisible ? "is-visible" : "is-closing"}`}
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div
         className={`modal ${resizable ? "resizable" : ""} ${maximized ? "maximized" : ""} ${animating ? "animating" : ""} ${className}`}
         style={
@@ -115,6 +124,7 @@ export default function Modal({
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

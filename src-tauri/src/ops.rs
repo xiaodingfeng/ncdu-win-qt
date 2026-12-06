@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Win32::UI::Shell::{
     ShellExecuteW, SHFileOperationW, SHFILEOPSTRUCTW, SHEmptyRecycleBinW, SHQueryRecycleBinW,
     SHQUERYRBINFO, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
@@ -170,9 +170,32 @@ fn dedupe(paths: &[String]) -> Vec<String> {
     result
 }
 
-#[tauri::command]
-pub fn delete_paths(
-    store: State<'_, ScanStore>,
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteProgress {
+    pub task_id: String,
+    pub done: usize,
+    pub total: usize,
+    pub path: String,
+}
+
+fn emit_progress(app: &AppHandle, task_id: Option<&str>, done: usize, total: usize, path: &str) {
+    let Some(task_id) = task_id else { return };
+    let _ = app.emit(
+        "ops://delete-progress",
+        DeleteProgress {
+            task_id: task_id.to_string(),
+            done,
+            total,
+            path: path.to_string(),
+        },
+    );
+}
+
+fn delete_paths_blocking(
+    app: &AppHandle,
+    store: &ScanStore,
+    task_id: Option<&str>,
     paths: Vec<String>,
     permanent: bool,
 ) -> Result<DeleteResult, String> {
@@ -186,6 +209,7 @@ pub fn delete_paths(
     );
 
     let candidates = dedupe(&paths);
+    let total = candidates.len();
     let mut result = DeleteResult {
         deleted: 0,
         deleted_paths: Vec::new(),
@@ -193,7 +217,9 @@ pub fn delete_paths(
     };
 
     if permanent {
-        for path in candidates {
+        emit_progress(app, task_id, 0, total, "");
+        for (index, path) in candidates.into_iter().enumerate() {
+            emit_progress(app, task_id, index, total, &path);
             if is_protected(&path) {
                 result.failed.push(DeleteFailure {
                     path,
@@ -213,8 +239,10 @@ pub fn delete_paths(
                     locked_by: None,
                 }),
             }
+            emit_progress(app, task_id, index + 1, total, "");
         }
     } else {
+        emit_progress(app, task_id, 0, total, "");
         let deletable: Vec<String> = candidates
             .iter()
             .filter(|path| !is_protected(path))
@@ -244,10 +272,11 @@ pub fn delete_paths(
                 }
             }
         }
+        emit_progress(app, task_id, total, total, "");
     }
 
     if !result.deleted_paths.is_empty() {
-        scan::remove_paths(&store, &result.deleted_paths);
+        scan::remove_paths(store, &result.deleted_paths);
     }
     // Name the programs holding what could not be deleted, so the UI can offer
     // to close them instead of leaving the user with a bare "failed" message.
@@ -261,6 +290,21 @@ pub fn delete_paths(
         }
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn delete_paths(
+    app: AppHandle,
+    task_id: Option<String>,
+    paths: Vec<String>,
+    permanent: bool,
+) -> Result<DeleteResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<ScanStore>();
+        delete_paths_blocking(&app, &store, task_id.as_deref(), paths, permanent)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[derive(Debug, Clone, Serialize)]

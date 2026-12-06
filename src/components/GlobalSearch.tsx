@@ -37,6 +37,52 @@ const RECENT_KEY = "ncduwin.index.recent";
 const FAVORITES_KEY = "ncduwin.index.favorites";
 const PAGE_LIMIT = 500;
 
+/** One-click filters that map onto the index's extension/size/time fields. */
+const TYPE_FILTERS: { id: string; labelKey: string; extensions: string[] }[] = [
+  {
+    id: "docs",
+    labelKey: "search_global.filter_docs",
+    extensions: ["doc", "docx", "pdf", "txt", "md", "rtf", "xls", "xlsx", "ppt", "pptx", "csv", "odt"],
+  },
+  {
+    id: "images",
+    labelKey: "search_global.filter_images",
+    extensions: ["jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "tif", "tiff", "heic"],
+  },
+  {
+    id: "videos",
+    labelKey: "search_global.filter_videos",
+    extensions: ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v"],
+  },
+  {
+    id: "audio",
+    labelKey: "search_global.filter_audio",
+    extensions: ["mp3", "wav", "flac", "aac", "m4a", "ogg", "wma"],
+  },
+  {
+    id: "archives",
+    labelKey: "search_global.filter_archives",
+    extensions: ["zip", "rar", "7z", "tar", "gz", "xz", "iso"],
+  },
+  {
+    id: "programs",
+    labelKey: "search_global.filter_programs",
+    extensions: ["exe", "msi", "bat", "cmd", "ps1"],
+  },
+];
+
+const SIZE_FILTERS: { id: string; bytes: number; labelKey: string }[] = [
+  { id: "10mb", bytes: 10 * 1024 * 1024, labelKey: "search_global.filter_size_10m" },
+  { id: "100mb", bytes: 100 * 1024 * 1024, labelKey: "search_global.filter_size_100m" },
+  { id: "1gb", bytes: 1024 * 1024 * 1024, labelKey: "search_global.filter_size_1g" },
+];
+
+const TIME_FILTERS: { id: string; days: number; labelKey: string }[] = [
+  { id: "today", days: 1, labelKey: "search_global.filter_time_today" },
+  { id: "week", days: 7, labelKey: "search_global.filter_time_week" },
+  { id: "month", days: 30, labelKey: "search_global.filter_time_month" },
+];
+
 interface FavoriteHit {
   path: string;
   name: string;
@@ -77,7 +123,14 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
-export default function GlobalSearch() {
+interface GlobalSearchProps {
+  /** Render inline as a page instead of a modal overlay. */
+  embedded?: boolean;
+  /** Page mode only: the page is currently visible. */
+  active?: boolean;
+}
+
+export default function GlobalSearch({ embedded = false, active: pageActive = false }: GlobalSearchProps) {
   const { t } = useI18n();
   const { settings, update } = useSettings();
   const [open, setOpen] = useState(false);
@@ -98,6 +151,9 @@ export default function GlobalSearch() {
   const [selected, setSelected] = useState(0);
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; hit: IndexHit } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [typeFilters, setTypeFilters] = useState<string[]>([]);
+  const [sizeFilter, setSizeFilter] = useState<string | null>(null);
+  const [timeFilter, setTimeFilter] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>(loadRecent);
   const [favorites, setFavorites] = useState<FavoriteHit[]>(loadFavorites);
   const [form, setForm] = useState<IndexPrefs>(settings?.index ?? DEFAULT_SETTINGS.index);
@@ -105,6 +161,7 @@ export default function GlobalSearch() {
   const [diagnosing, setDiagnosing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef(0);
+  const visible = embedded ? pageActive : open;
 
   const openSearch = useCallback(() => {
     setOpen(true);
@@ -126,6 +183,12 @@ export default function GlobalSearch() {
   }, []);
 
   const close = useCallback(() => setOpen(false), []);
+
+  // Embedded page: load the snapshots the first time the page becomes visible.
+  useEffect(() => {
+    if (!embedded || !pageActive || open) return;
+    openSearch();
+  }, [embedded, pageActive, open, openSearch]);
 
   useEffect(() => {
     let disposed = false;
@@ -150,6 +213,7 @@ export default function GlobalSearch() {
   }, []);
 
   useEffect(() => {
+    if (embedded) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
@@ -162,30 +226,45 @@ export default function GlobalSearch() {
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [openSearch]);
+  }, [embedded, openSearch]);
 
   useEffect(() => {
+    // Page mode is opened by the shell, so only the overlay reacts to the
+    // global-search action here.
+    if (embedded) return;
     const handler = (event: Event) => {
       if ((event as CustomEvent<string>).detail === "global-search") openSearch();
     };
     window.addEventListener("ncduwin:action", handler);
     return () => window.removeEventListener("ncduwin:action", handler);
+  }, [embedded, openSearch]);
+
+  // Opened from the overview file-type card with a ready-made filter query.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail !== "string" || !detail.trim()) return;
+      openSearch();
+      setQuery(detail);
+    };
+    window.addEventListener("ncduwin:global-search-query", handler);
+    return () => window.removeEventListener("ncduwin:global-search-query", handler);
   }, [openSearch]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     setForm(settings?.index ?? DEFAULT_SETTINGS.index);
     window.setTimeout(() => inputRef.current?.focus(), 10);
-  }, [open, settings?.index]);
+  }, [visible, settings?.index]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!visible || embedded) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [open, close]);
+  }, [visible, embedded, close]);
 
   const scope = useMemo(() => {
     if (scopeMode === "all") return null;
@@ -206,10 +285,35 @@ export default function GlobalSearch() {
     status && (status.status === "ready" || (status.status === "building" && status.count > 0)),
   );
 
+  const extensions = useMemo(() => {
+    const set = new Set<string>();
+    for (const id of typeFilters) {
+      for (const ext of TYPE_FILTERS.find((item) => item.id === id)?.extensions ?? []) {
+        set.add(ext);
+      }
+    }
+    return [...set];
+  }, [typeFilters]);
+  const minSize = useMemo(
+    () => SIZE_FILTERS.find((item) => item.id === sizeFilter)?.bytes ?? null,
+    [sizeFilter],
+  );
+  const mtimeAfter = useMemo(() => {
+    const days = TIME_FILTERS.find((item) => item.id === timeFilter)?.days;
+    return days ? Math.floor(Date.now() / 1000) - days * 86_400 : null;
+  }, [timeFilter]);
+  const hasFilters = extensions.length > 0 || minSize !== null || mtimeAfter !== null;
+
+  const clearFilters = () => {
+    setTypeFilters([]);
+    setSizeFilter(null);
+    setTimeFilter(null);
+  };
+
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const trimmed = query.trim();
-    if (!trimmed || !searchable) {
+    if ((!trimmed && !hasFilters) || !searchable) {
       setResponse(null);
       setBusy(false);
       if (status && !searchable) setError(null);
@@ -231,6 +335,9 @@ export default function GlobalSearch() {
         offset: 0,
         limit: PAGE_LIMIT,
         caseSensitive,
+        extensions: extensions.length > 0 ? extensions : undefined,
+        minSize: minSize ?? undefined,
+        mtimeAfter: mtimeAfter ?? undefined,
       })
         .then((result) => {
           if (requestId !== requestRef.current) return;
@@ -253,7 +360,21 @@ export default function GlobalSearch() {
         });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [open, query, searchable, status, scope, scopeMode, sort, asc, caseSensitive]);
+  }, [
+    visible,
+    query,
+    searchable,
+    status,
+    scope,
+    scopeMode,
+    sort,
+    asc,
+    caseSensitive,
+    hasFilters,
+    extensions,
+    minSize,
+    mtimeAfter,
+  ]);
 
   const hits = response?.items ?? [];
   const active = hits[selected] ?? null;
@@ -280,6 +401,36 @@ export default function GlobalSearch() {
       // Favourites are a convenience; storage failures are harmless.
     }
   };
+
+  // A delete started from this page (or anywhere else) finishes in the
+  // background; drop the gone entries immediately instead of leaving stale
+  // rows until the next query.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const paths = (event as CustomEvent<{ paths?: string[] }>).detail?.paths;
+      if (!paths?.length) return;
+      const gone = new Set(paths.map((path) => path.toLowerCase()));
+      setResponse((previous) => {
+        if (!previous) return previous;
+        const items = previous.items.filter((item) => !gone.has(item.path.toLowerCase()));
+        if (items.length === previous.items.length) return previous;
+        return {
+          ...previous,
+          items,
+          total: Math.max(0, previous.total - (previous.items.length - items.length)),
+        };
+      });
+      setFavorites((previous) => {
+        const next = previous.filter((item) => !gone.has(item.path.toLowerCase()));
+        if (next.length === previous.length) return previous;
+        persistFavorites(next);
+        return next;
+      });
+      setSelected(0);
+    };
+    window.addEventListener("ncduwin:paths-deleted", handler);
+    return () => window.removeEventListener("ncduwin:paths-deleted", handler);
+  }, []);
 
   const toggleFavorite = (hit: IndexHit) => {
     const exists = favorites.some((item) => item.path === hit.path);
@@ -348,7 +499,7 @@ export default function GlobalSearch() {
   };
 
   const locate = (hit: IndexHit) => {
-    close();
+    if (!embedded) close();
     dispatch("ncduwin:locate", { path: hit.path });
   };
 
@@ -387,7 +538,8 @@ export default function GlobalSearch() {
     const count = hits.length;
     if (event.key === "Escape") {
       event.preventDefault();
-      close();
+      if (embedded) setQuery("");
+      else close();
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
       setSelected((value) => (count ? Math.min(count - 1, value + 1) : 0));
@@ -531,7 +683,7 @@ export default function GlobalSearch() {
     }
   };
 
-  if (!open) return null;
+  if (!visible) return null;
 
   const building = status?.status === "building";
   const statusText = (() => {
@@ -569,8 +721,18 @@ export default function GlobalSearch() {
   })();
 
   return (
-    <div className="gs-overlay" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <div className="gs-panel" role="dialog" aria-modal="true" aria-label={t("search_global.title")}>
+    <div
+      className={embedded ? "gs-page" : "gs-overlay"}
+      onMouseDown={(event) => {
+        if (!embedded && event.target === event.currentTarget) close();
+      }}
+    >
+      <div
+        className="gs-panel"
+        role={embedded ? undefined : "dialog"}
+        aria-modal={embedded ? undefined : true}
+        aria-label={t("search_global.title")}
+      >
         <div className="gs-head">
           <span className="gs-mark">
             <IconSearch size={18} />
@@ -614,9 +776,11 @@ export default function GlobalSearch() {
           >
             ⚙
           </button>
-          <button className="gs-icon" title={t("button.close")} onClick={close}>
-            <IconClose size={16} />
-          </button>
+          {!embedded && (
+            <button className="gs-icon" title={t("button.close")} onClick={close}>
+              <IconClose size={16} />
+            </button>
+          )}
         </div>
 
         <div className="gs-meta">
@@ -698,10 +862,68 @@ export default function GlobalSearch() {
           </div>
         </div>
 
+        {!showSettings && (
+        <div className="gs-filters">
+          <span className="gs-filter-group">
+            <span className="gs-filter-label">{t("search_global.filter_types")}</span>
+            {TYPE_FILTERS.map((item) => (
+              <button
+                key={item.id}
+                className={`gs-filter ${typeFilters.includes(item.id) ? "active" : ""}`}
+                onClick={() =>
+                  setTypeFilters((previous) =>
+                    previous.includes(item.id)
+                      ? previous.filter((id) => id !== item.id)
+                      : [...previous, item.id],
+                  )
+                }
+              >
+                {t(item.labelKey)}
+              </button>
+            ))}
+          </span>
+          <span className="gs-filter-group">
+            <span className="gs-filter-label">{t("search_global.filter_size")}</span>
+            {SIZE_FILTERS.map((item) => (
+              <button
+                key={item.id}
+                className={`gs-filter ${sizeFilter === item.id ? "active" : ""}`}
+                onClick={() => setSizeFilter((value) => (value === item.id ? null : item.id))}
+              >
+                {t(item.labelKey)}
+              </button>
+            ))}
+          </span>
+          <span className="gs-filter-group">
+            <span className="gs-filter-label">{t("search_global.filter_time")}</span>
+            {TIME_FILTERS.map((item) => (
+              <button
+                key={item.id}
+                className={`gs-filter ${timeFilter === item.id ? "active" : ""}`}
+                onClick={() => setTimeFilter((value) => (value === item.id ? null : item.id))}
+              >
+                {t(item.labelKey)}
+              </button>
+            ))}
+          </span>
+          {hasFilters && (
+            <button className="gs-link" onClick={clearFilters}>
+              {t("search_global.filter_clear")}
+            </button>
+          )}
+        </div>
+        )}
+
         {error && <div className="gs-error-bar">{error}</div>}
 
         {showSettings ? (
           <div className="gs-settings">
+            <div className="gs-settings-head">
+              <span className="gs-settings-title">{t("search_global.settings")}</span>
+              <button className="btn small" onClick={() => setShowSettings(false)}>
+                {t("search_global.back_to_search")}
+              </button>
+            </div>
             <div className="gs-volumes-head">
               <span className="gs-settings-title">{t("search_global.settings_volumes")}</span>
               <div className="gs-volumes-actions">
@@ -804,12 +1026,14 @@ export default function GlobalSearch() {
                 <span>{t("search_global.settings_budget")}</span>
                 <input
                   className="search-input"
-                  type="number"
-                  min={64}
-                  max={8192}
+                  type="text"
+                  inputMode="numeric"
                   value={form.memoryBudgetMb}
                   onChange={(event) =>
-                    setForm({ ...form, memoryBudgetMb: Number(event.target.value) || 0 })
+                    setForm({
+                      ...form,
+                      memoryBudgetMb: Number(event.target.value.replace(/[^\d]/g, "")) || 0,
+                    })
                   }
                 />
               </label>
@@ -817,12 +1041,14 @@ export default function GlobalSearch() {
                 <span>{t("search_global.settings_max_entries")}</span>
                 <input
                   className="search-input"
-                  type="number"
-                  min={10_000}
-                  step={10_000}
+                  type="text"
+                  inputMode="numeric"
                   value={form.maxEntries}
                   onChange={(event) =>
-                    setForm({ ...form, maxEntries: Number(event.target.value) || 0 })
+                    setForm({
+                      ...form,
+                      maxEntries: Number(event.target.value.replace(/[^\d]/g, "")) || 0,
+                    })
                   }
                 />
               </label>
@@ -845,7 +1071,7 @@ export default function GlobalSearch() {
             </label>
             <div className="gs-settings-actions">
               <button className="btn" onClick={() => setShowSettings(false)}>
-                {t("button.cancel")}
+                {t("search_global.back_to_search")}
               </button>
               <button
                 className="btn"
@@ -869,62 +1095,65 @@ export default function GlobalSearch() {
               </button>
             </div>
           </div>
-        ) : query.trim() === "" ? (
-          <div className="gs-empty gs-recent">
-            <div className="gs-desc">
-              <div className="gs-desc-title">{t("search_global.title")}</div>
-              <p className="gs-desc-text">{t("search_global.description")}</p>
-            </div>
+        ) : query.trim() === "" && !hasFilters ? (
+          <div className={`gs-empty ${recent.length > 0 || favorites.length > 0 ? "gs-recent" : ""}`}>
+            {recent.length === 0 && favorites.length === 0 && !status?.status?.includes("loading") && (
+              <p className="gs-empty-hint">{t("search_global.empty_hint")}</p>
+            )}
+            {recent.length > 0 && (
+              <>
+                <div className="gs-empty-title gs-bookmark-title">
+                  {t("search_global.recent_title")}
+                </div>
+                <div className="gs-recent-list">
+                  {recent.map((item) => (
+                    <button
+                      key={item}
+                      className="gs-recent-item"
+                      onClick={() => {
+                        setQuery(item);
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {favorites.length > 0 && (
+              <>
+                <div className="gs-empty-title gs-bookmark-title">
+                  {t("search_global.favorite_title")}
+                </div>
+                <div className="gs-recent-list">
+                  {favorites.map((item) => (
+                    <div key={item.path} className="gs-bookmark-item">
+                      <button
+                        className="gs-recent-item"
+                        title={item.path}
+                        onClick={() => void openPath(item.path).catch((err) => setError(String(err)))}
+                      >
+                        <span className="gs-fav-name">{item.name}</span>
+                        <span className="gs-bookmark-scope">{item.path}</span>
+                      </button>
+                      <button
+                        className="gs-bookmark-remove"
+                        title={t("search_global.favorite_remove")}
+                        onClick={() => removeFavorite(item.path)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             {status?.status === "loading" && (
               <span className="gs-loading-hint">
                 <span className="gs-spinner" aria-hidden />
                 {t("search_global.loading_index")}
               </span>
-            )}
-            <div className="gs-empty-title">{t("search_global.recent_title")}</div>
-            {recent.length === 0 ? (
-              <p className="dialog-text">{t("search_global.recent_empty")}</p>
-            ) : (
-              <div className="gs-recent-list">
-                {recent.map((item) => (
-                  <button
-                    key={item}
-                    className="gs-recent-item"
-                    onClick={() => {
-                      setQuery(item);
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="gs-empty-title gs-bookmark-title">{t("search_global.favorite_title")}</div>
-            {favorites.length === 0 ? (
-              <p className="dialog-text">{t("search_global.favorite_empty")}</p>
-            ) : (
-              <div className="gs-recent-list">
-                {favorites.map((item) => (
-                  <div key={item.path} className="gs-bookmark-item">
-                    <button
-                      className="gs-recent-item"
-                      title={item.path}
-                      onClick={() => void openPath(item.path).catch((err) => setError(String(err)))}
-                    >
-                      <span className="gs-fav-name">{item.name}</span>
-                      <span className="gs-bookmark-scope">{item.path}</span>
-                    </button>
-                    <button
-                      className="gs-bookmark-remove"
-                      title={t("search_global.favorite_remove")}
-                      onClick={() => removeFavorite(item.path)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
             )}
           </div>
         ) : !searchable ? (
