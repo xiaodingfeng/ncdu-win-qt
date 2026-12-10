@@ -319,6 +319,7 @@ pub(crate) fn spawn_build_mode(app: AppHandle, volumes: Option<Vec<String>>, mod
     emit_status(&app);
 
     let worker = app.clone();
+    let panic_targets = targets.clone();
     std::thread::spawn(move || {
         lower_thread_priority();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -326,6 +327,24 @@ pub(crate) fn spawn_build_mode(app: AppHandle, volumes: Option<Vec<String>>, mod
         }));
         if outcome.is_err() {
             log::error!("[index] build thread panicked");
+            // A newer build may already own these slots; never overwrite it.
+            let store = worker.state::<IndexStore>();
+            if store.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            // Never leave a volume stuck in `building`: the UI would keep
+            // skipping it and the status would never settle.
+            if let Ok(mut state) = store.state.write() {
+                for volume in &panic_targets {
+                    if let Some(slot) = state.volumes.get_mut(volume) {
+                        if slot.status == "building" {
+                            slot.status = "error".to_string();
+                            slot.message = "the index build panicked".to_string();
+                        }
+                    }
+                }
+            }
+            drop(store);
             super::store::update_status(&worker, "error", "the index build panicked");
         }
     });
@@ -388,66 +407,44 @@ fn run_build(
 ) {
     let started = Instant::now();
     let root = PathBuf::from(volume_root(&volume));
-    let progress_app = app.clone();
-    let pause_app = app.clone();
-    let low_memory_check = || low_memory();
     let ntfs = mft::is_ntfs_volume(&root);
     let mft_ready = ntfs && mft::is_supported(&root);
-    // Startup maintenance builds must not stream high-frequency progress; the
-    // UI only needs the `building`/`stored` status transitions there.
-    let emit = mode == BuildMode::Resident;
 
     if !mft_ready {
         // Non-NTFS volumes, or NTFS without administrator rights: walk the
         // directory tree and keep the same index layout.
-        let mut last_emit = Instant::now();
-        let progress_volume = volume.clone();
-        let mut on_count = |count: u64| {
-            pause_for_scan(&pause_app, &cancel);
-            if !emit || last_emit.elapsed() < Duration::from_millis(200) {
-                return;
-            }
-            last_emit = Instant::now();
-            emit_progress(&progress_app, &progress_volume, "walking", count);
+        let message = if ntfs {
+            "cannot read the raw volume; only accessible folders are indexed"
+        } else {
+            "realtime updates unavailable (non-NTFS volume)"
         };
-        match builder::walk_volume(
+        run_walk(
+            &app,
             &volume,
-            &root,
+            generation,
+            started,
             &cancel,
-            &low_memory_check,
-            &settings.index.excludes,
+            settings,
             max_entries,
-            &mut on_count,
-        ) {
-            Ok(outcome) => {
-                let message = if ntfs {
-                    "cannot read the raw volume; only accessible folders are indexed".to_string()
-                } else {
-                    "realtime updates unavailable (non-NTFS volume)".to_string()
-                };
-                install(&app, &volume, generation, started, outcome, mode, "walk", &message);
-            }
-            Err(builder::WalkError::Cancelled) => {
-                set_volume_status(&app, &volume, "idle", "index build cancelled")
-            }
-            Err(builder::WalkError::LowMemory) => {
-                set_volume_status(&app, &volume, "error", "low memory")
-            }
-        }
+            mode,
+            message,
+        );
         return;
     }
 
+    // Startup maintenance builds must not stream high-frequency progress; the
+    // UI only needs the `building`/`stored` status transitions there.
+    let emit = mode == BuildMode::Resident;
     let mut last_emit = Instant::now();
-    let progress_volume = volume.clone();
     let mut on_progress = |phase: mft::MftPhase, count: u64| {
-        pause_for_scan(&pause_app, &cancel);
+        pause_for_scan(&app, &cancel);
         if !emit || last_emit.elapsed() < Duration::from_millis(200) {
             return;
         }
         last_emit = Instant::now();
-        emit_progress(&progress_app, &progress_volume, phase_name(phase), count);
+        emit_progress(&app, &volume, phase_name(phase), count);
     };
-    match mft::collect_volume_entries(&root, &cancel, &low_memory_check, &mut on_progress) {
+    match mft::collect_volume_entries(&root, &cancel, &low_memory, &mut on_progress) {
         Ok(data) => {
             let truncated_records = data.truncated_records;
             let outcome = builder::build(
@@ -475,12 +472,70 @@ fn run_build(
         Err(mft::MftError::Cancelled) => {
             set_volume_status(&app, &volume, "idle", "index build cancelled")
         }
+        // `collect_volume_entries` now turns an unavailable journal into a
+        // static MFT index, so these remain as a defensive fallback only.
+        Err(err @ (mft::MftError::JournalInactive | mft::MftError::JournalReset)) => {
+            log::warn!("index build for {volume}: {err:?}; falling back to a directory walk");
+            run_walk(
+                &app,
+                &volume,
+                generation,
+                started,
+                &cancel,
+                settings,
+                max_entries,
+                mode,
+                "the USN journal is unavailable; indexed without realtime updates",
+            );
+        }
         Err(mft::MftError::Failed(message)) => {
             log::warn!("index build failed for {volume}: {message}");
             set_volume_status(&app, &volume, "error", &message);
         }
-        Err(mft::MftError::JournalReset) => {
-            set_volume_status(&app, &volume, "error", "USN journal was reset while reading")
+    }
+}
+
+/// Directory-walk fallback shared by non-NTFS volumes, unelevated builds and
+/// volumes whose USN journal is unavailable.
+#[allow(clippy::too_many_arguments)]
+fn run_walk(
+    app: &AppHandle,
+    volume: &str,
+    generation: u64,
+    started: Instant,
+    cancel: &Arc<AtomicBool>,
+    settings: &crate::settings::AppSettings,
+    max_entries: u32,
+    mode: BuildMode,
+    message: &str,
+) {
+    let root = PathBuf::from(volume_root(volume));
+    let emit = mode == BuildMode::Resident;
+    let low_memory_check = low_memory;
+    let mut last_emit = Instant::now();
+    let mut on_count = |count: u64| {
+        pause_for_scan(app, cancel);
+        if !emit || last_emit.elapsed() < Duration::from_millis(200) {
+            return;
+        }
+        last_emit = Instant::now();
+        emit_progress(app, volume, "walking", count);
+    };
+    match builder::walk_volume(
+        volume,
+        &root,
+        cancel,
+        &low_memory_check,
+        &settings.index.excludes,
+        max_entries,
+        &mut on_count,
+    ) {
+        Ok(outcome) => install(app, volume, generation, started, outcome, mode, "walk", message),
+        Err(builder::WalkError::Cancelled) => {
+            set_volume_status(app, volume, "idle", "index build cancelled")
+        }
+        Err(builder::WalkError::LowMemory) => {
+            set_volume_status(app, volume, "error", "low memory")
         }
     }
 }
@@ -669,7 +724,7 @@ pub(crate) fn ensure_loaded(app: AppHandle) {
                     };
                     let count = index.live_count();
                     let truncated = index.truncated_entries;
-                    let engine = if journal_id != 0 { "mft" } else { "walk" };
+                    let engine = if index.mft_built { "mft" } else { "walk" };
                     // A build started while decoding owns the slot now.
                     if worker.state::<IndexStore>().generation.load(Ordering::SeqCst) != generation {
                         return;
@@ -1170,7 +1225,7 @@ pub fn index_diagnose(app: AppHandle, path: String) -> Result<IndexDiagnosis, St
     let mut matched = 0u64;
     if let Some(handle) = slot.and_then(|slot| slot.index.clone()) {
         if let Ok(index) = handle.read() {
-            engine = if index.journal_id != 0 { "mft" } else { "walk" }.to_string();
+            engine = if index.mft_built { "mft" } else { "walk" }.to_string();
             entries = index.live_count();
             truncated = index.truncated_entries;
             for idx in 1..index.len() as u32 {

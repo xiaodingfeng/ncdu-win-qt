@@ -354,6 +354,7 @@ mod tests {
             truncated: 0,
             volume_serial: 1,
             journal_id,
+            mft_built: journal_id != 0,
             next_usn,
             built_at: 0,
             index_version: 1,

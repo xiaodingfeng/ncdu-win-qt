@@ -1031,7 +1031,9 @@ pub fn start_scan(
                     }
                     return;
                 }
-                Err(err @ (mft::MftError::Failed(_) | mft::MftError::JournalReset)) => {
+                Err(err @ (mft::MftError::Failed(_)
+                | mft::MftError::JournalReset
+                | mft::MftError::JournalInactive)) => {
                     log::warn!(
                         "MFT scan unavailable for {}: {err:?}; falling back to directory walk",
                         root_display.display()

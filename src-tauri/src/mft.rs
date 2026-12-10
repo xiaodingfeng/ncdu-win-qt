@@ -90,6 +90,9 @@ pub(crate) enum MftError {
     Cancelled,
     /// The USN journal was deleted or rewound; the index must be rebuilt.
     JournalReset,
+    /// The volume has no active USN journal (never created, or deleted), so an
+    /// incrementally updated index cannot be maintained there.
+    JournalInactive,
     Failed(String),
 }
 
@@ -803,7 +806,10 @@ pub(crate) fn query_journal(volume: &Volume) -> Result<JournalSnapshot, MftError
         )
     }
     .map_err(|err| match err {
-        1178 | 1179 | 1181 => MftError::JournalReset,
+        // ERROR_JOURNAL_NOT_ACTIVE: the volume has no journal at all, which is
+        // a permanent state until one is created, not a journal reset.
+        1179 => MftError::JournalInactive,
+        1178 | 1181 => MftError::JournalReset,
         other => MftError::Failed(format!("FSCTL_QUERY_USN_JOURNAL failed (error {other})")),
     })?;
     Ok(JournalSnapshot {
@@ -988,7 +994,18 @@ pub(crate) fn collect_volume_entries(
         ));
     }
 
-    let journal = query_journal(&volume)?;
+    // The journal only powers incremental updates after the build. A volume
+    // without an active journal (never created, deleted or being reset) can
+    // still be fully indexed from the MFT; it just cannot be kept in sync.
+    let journal = match query_journal(&volume) {
+        Ok(journal) => Some(journal),
+        Err(err) => {
+            log::warn!(
+                "[mft] volume {letter}: USN journal unavailable ({err:?}); building a static index"
+            );
+            None
+        }
+    };
     let (records, paths, _, truncated) =
         read_mft_records(volume.handle, &volume_data, cancel, low_memory, progress)?;
     if truncated {
@@ -1014,8 +1031,8 @@ pub(crate) fn collect_volume_entries(
     progress(MftPhase::BuildingTree, entries.len() as u64);
     Ok(VolumeIndexData {
         entries,
-        journal_id: journal.journal_id,
-        next_usn: journal.next_usn,
+        journal_id: journal.as_ref().map(|value| value.journal_id).unwrap_or(0),
+        next_usn: journal.as_ref().map(|value| value.next_usn).unwrap_or(0),
         volume_serial: volume_data.volume_serial_number as u64,
         truncated_records: false,
     })

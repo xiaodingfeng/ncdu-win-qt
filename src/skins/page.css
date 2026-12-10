@@ -244,7 +244,8 @@ body {
 /* --- Chapter column ------------------------------------------------------ */
 
 .app-content {
-  padding: 56px 52px 20px;
+  /* Leaves room for the 44px edge arrows without the old 52px gutters. */
+  padding: 38px 44px 16px;
   background: var(--bg);
 }
 
@@ -267,8 +268,8 @@ body {
 
 .overview-page,
 .ws-page {
-  padding: 24px 20px 26px;
-  gap: 14px;
+  padding: 16px 12px 18px;
+  gap: 12px;
   background: transparent;
 }
 
@@ -288,31 +289,6 @@ body {
   }
 }
 
-.ov-hero {
-  border-left: 3px solid var(--primary);
-  padding-left: 18px;
-}
-
-.ov-page-head,
-.ws-head {
-  padding-bottom: 12px;
-  border-bottom: 2px solid var(--text);
-}
-
-.ov-page-titles h1,
-.ws-head-titles h1 {
-  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
-  font-size: 29px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.ov-page-titles p,
-.ws-head-note {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .ov-card,
 .ov-hero,
 .ws-card,
@@ -324,6 +300,33 @@ body {
   background: transparent;
   background-image: none;
   box-shadow: none;
+}
+
+/* Declared after the shared card padding so the accent rule keeps its gutter. */
+.ov-hero {
+  border-left: 3px solid var(--primary);
+  padding-left: 18px;
+}
+
+.ov-page-head,
+.ws-head {
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--text);
+}
+
+.ov-page-titles h1,
+.ws-head-titles h1 {
+  font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.ov-page-titles p,
+.ws-head-note {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .ov-card-head h2 {
@@ -346,6 +349,22 @@ body {
 .search-input,
 .select {
   border-radius: 2px;
+}
+
+/* A touch of rounding on action buttons instead of hard 90° corners. */
+.btn,
+.btn.primary,
+.ov-btn,
+.ov-primary,
+.menubar-button,
+.ov-disk {
+  border-radius: 4px;
+}
+
+/* Flat hover: no lift or glow. */
+.ov-primary:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 .scan-page,

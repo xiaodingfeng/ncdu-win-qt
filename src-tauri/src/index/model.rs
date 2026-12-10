@@ -69,6 +69,9 @@ pub(crate) struct Index {
     pub(crate) volume: String,
     pub(crate) volume_serial: u64,
     pub(crate) journal_id: u64,
+    /// True when the entries came from the raw MFT, even if the volume has no
+    /// USN journal (the index is then static). A directory walk leaves it false.
+    pub(crate) mft_built: bool,
     pub(crate) next_usn: i64,
     pub(crate) built_at: i64,
     pub(crate) version: u64,
@@ -102,6 +105,7 @@ impl Index {
             volume: volume.to_string(),
             volume_serial: 0,
             journal_id: 0,
+            mft_built: false,
             next_usn: 0,
             built_at: 0,
             version: 0,

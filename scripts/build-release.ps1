@@ -96,7 +96,18 @@ try {
 
     $zip = Join-Path $portable "NcduWin_${version}_x64-portable.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
-    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+
+    # 7-Zip 的最大压缩级别比 Compress-Archive 的默认级别压缩率更高。
+    $sevenZip = $null
+    foreach ($candidate in @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe")) {
+        if (Test-Path $candidate) { $sevenZip = $candidate; break }
+    }
+    if ($sevenZip) {
+        & $sevenZip a -tzip -mx=9 -y $zip (Join-Path $stage '*') | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '7z failed to create portable zip' }
+    } else {
+        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+    }
     Remove-Item $stage -Recurse -Force
 
     $setupSize = [math]::Round((Get-Item $setup).Length / 1MB, 2)

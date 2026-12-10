@@ -240,7 +240,8 @@ body {
 /* --- Index stage --------------------------------------------------------- */
 
 .app-content {
-  padding: 14px 210px 16px 16px;
+  /* Only the 138px deck trigger needs clearance; the fan overlays content. */
+  padding: 14px 170px 16px 16px;
   background: var(--bg);
 }
 
@@ -270,15 +271,16 @@ body {
 
 .ov-page-head,
 .ws-head {
-  padding-top: 12px;
+  padding-top: 8px;
   border-top: 3px solid var(--text);
 }
 
 .ov-page-titles h1,
 .ws-head-titles h1 {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 .ov-page-titles p,
@@ -325,6 +327,22 @@ body {
 .search-input,
 .select {
   border-radius: 0;
+}
+
+/* A touch of rounding on action buttons instead of hard 90° corners. */
+.btn,
+.btn.primary,
+.ov-btn,
+.ov-primary,
+.menubar-button,
+.ov-disk {
+  border-radius: 4px;
+}
+
+/* Flat hover: no lift or glow. */
+.ov-primary:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 .scan-page,

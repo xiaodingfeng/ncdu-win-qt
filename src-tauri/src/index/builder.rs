@@ -113,6 +113,7 @@ pub(crate) fn build(
     max_entries: u32,
 ) -> BuildOutcome {
     let mut index = Index::new(volume);
+    index.mft_built = true;
     index.volume_serial = data.volume_serial;
     index.journal_id = data.journal_id;
     index.next_usn = data.next_usn;

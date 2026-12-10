@@ -17,6 +17,7 @@ import Modal from "./Modal";
 import Select from "./ui/Select";
 import ColorField from "./ui/ColorField";
 import { LANGUAGE_LABELS, LANGUAGE_OPTIONS } from "../i18n/shell";
+import appIcon from "../../src-tauri/icons/128x128.png";
 
 type TabId = "appearance" | "index" | "ai" | "help";
 
@@ -468,11 +469,7 @@ export default function QuickSettingsDialog({
               <div className="qs-help">
                 <div className="qs-help-head">
                   <span className="qs-help-logo" aria-hidden>
-                    <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="5" width="18" height="14" rx="2.5" />
-                      <path d="M3 13h18" />
-                      <circle cx="17.5" cy="16.5" r="1" fill="currentColor" stroke="none" />
-                    </svg>
+                    <img src={appIcon} alt="" />
                   </span>
                   <div className="qs-help-title">
                     <strong>{config.name}</strong>

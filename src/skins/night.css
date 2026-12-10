@@ -370,6 +370,22 @@ body {
   border-radius: 2px;
 }
 
+/* A touch of rounding on action buttons instead of hard 90° corners. */
+.btn,
+.btn.primary,
+.ov-btn,
+.ov-primary,
+.menubar-button,
+.ov-disk {
+  border-radius: 4px;
+}
+
+/* Flat hover: no lift or glow. */
+.ov-primary:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+
 .path-input,
 .search-input,
 .select {

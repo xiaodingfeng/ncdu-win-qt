@@ -1,6 +1,6 @@
 [package]
 name = "ncduwin"
-version = "3.0.0"
+version = "3.0.1"
 description = "NcduWin — disk analyzer"
 authors = ["NcduWin"]
 edition = "2021"
@@ -29,7 +29,7 @@ memchr = "2"
 bytemuck = { version = "1", features = ["derive"] }
 memmap2 = "0.9"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "stream", "json"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "time"] }
 windows-sys = { version = "0.59", features = [

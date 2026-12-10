@@ -1205,7 +1205,7 @@ fn compute_history(app: &AppHandle) -> Vec<ScanHistoryItem> {
                 Some(handle) => match handle.read() {
                     Ok(index) => (
                         index.live_count(),
-                        if index.journal_id != 0 { "mft" } else { "walk" }.to_string(),
+                        if index.mft_built { "mft" } else { "walk" }.to_string(),
                     ),
                     Err(_) => (snapshot.stored_count, snapshot.engine.clone()),
                 },

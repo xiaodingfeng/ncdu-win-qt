@@ -201,8 +201,8 @@ body {
 .overview-page,
 .ws-page {
   position: relative;
-  padding: 20px 28px 26px 32px;
-  gap: 14px;
+  padding: 16px 24px 20px 32px;
+  gap: 12px;
   counter-reset: paper-sec;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -224,16 +224,17 @@ body {
 
 .ov-page-head,
 .ws-head {
-  padding-bottom: 12px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .ov-page-titles h1,
 .ws-head-titles h1 {
   font-family: Georgia, "Source Han Serif SC", "Songti SC", serif;
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 500;
   letter-spacing: 0;
+  line-height: 1.25;
 }
 
 .ov-page-titles p,
@@ -282,6 +283,22 @@ body {
 .ov-btn,
 .btn {
   border-radius: 2px;
+}
+
+/* A touch of rounding on action buttons instead of hard 90° corners. */
+.btn,
+.btn.primary,
+.ov-btn,
+.ov-primary,
+.menubar-button,
+.ov-disk {
+  border-radius: 4px;
+}
+
+/* Flat hover: no lift or glow. */
+.ov-primary:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 .path-input,

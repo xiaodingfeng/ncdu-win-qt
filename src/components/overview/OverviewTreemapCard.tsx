@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../context/I18nContext";
 import { formatSize } from "../../lib/format";
+import { BAND_GAP, SWATCH, SWATCH_GAP, bandColumns, layoutTreemap } from "../../lib/treemap";
 import type { DirectorySummary, OverviewTreemapResponse } from "../../types/overview";
 import { percentText } from "./shared";
 
@@ -35,88 +36,10 @@ const PALETTE = [
   "var(--type-other)",
 ];
 
-interface Cell {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+interface Entry {
+  child: DirectorySummary | null;
   index: number;
-}
-
-interface Weighted {
-  area: number;
-  index: number;
-}
-
-function worstRatio(row: Weighted[], area: number, shortest: number): number {
-  let max = 0;
-  let min = Number.POSITIVE_INFINITY;
-  for (const item of row) {
-    if (item.area > max) max = item.area;
-    if (item.area < min) min = item.area;
-  }
-  if (area <= 0 || min <= 0) return Number.POSITIVE_INFINITY;
-  return Math.max((shortest * shortest * max) / (area * area), (area * area) / (shortest * shortest * min));
-}
-
-/** Squarified treemap layout, clipped to the given rectangle. */
-function squarify(items: Weighted[], width: number, height: number): Cell[] {
-  const total = items.reduce((sum, item) => sum + item.area, 0);
-  if (total <= 0 || width <= 0 || height <= 0) return [];
-  const scale = (width * height) / total;
-  const weighted = items
-    .map((item) => ({ area: item.area * scale, index: item.index }))
-    .filter((item) => item.area > 0);
-
-  const cells: Cell[] = [];
-  let x = 0;
-  let y = 0;
-  let w = width;
-  let h = height;
-  let cursor = 0;
-
-  while (cursor < weighted.length) {
-    const shortest = Math.min(w, h);
-    let row = [weighted[cursor]];
-    let rowArea = weighted[cursor].area;
-    let best = worstRatio(row, rowArea, shortest);
-    let next = cursor + 1;
-    while (next < weighted.length) {
-      const candidate = row.concat(weighted[next]);
-      const candidateArea = rowArea + weighted[next].area;
-      const ratio = worstRatio(candidate, candidateArea, shortest);
-      if (ratio > best) break;
-      row = candidate;
-      rowArea = candidateArea;
-      best = ratio;
-      next += 1;
-    }
-
-    if (w >= h) {
-      const stripWidth = rowArea / h;
-      let offset = y;
-      for (const item of row) {
-        const cellHeight = item.area / stripWidth;
-        cells.push({ x, y: offset, w: stripWidth, h: cellHeight, index: item.index });
-        offset += cellHeight;
-      }
-      x += stripWidth;
-      w -= stripWidth;
-    } else {
-      const stripHeight = rowArea / w;
-      let offset = x;
-      for (const item of row) {
-        const cellWidth = item.area / stripHeight;
-        cells.push({ x: offset, y, w: cellWidth, h: stripHeight, index: item.index });
-        offset += cellWidth;
-      }
-      y += stripHeight;
-      h -= stripHeight;
-    }
-    cursor = next;
-  }
-
-  return cells;
+  value: number;
 }
 
 function buildCrumbs(volume: string, path: string | null): { label: string; path: string | null }[] {
@@ -160,10 +83,11 @@ export default function OverviewTreemapCard({
     if (!node) return;
     const update = () => {
       const rect = node.getBoundingClientRect();
-      const width = Math.max(320, Math.round(rect.width));
-      // A low floor keeps the viewBox close to the real card height, so the
-      // squarified layout fills the width instead of letterboxing inside it.
-      const height = Math.max(80, Math.round(rect.height));
+      // Use the exact box size so one SVG unit equals one CSS pixel. Any floor
+      // here makes the viewBox larger than the card and the chart letterboxes
+      // (stretches unevenly) when the window gets small.
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
       setSize((previous) =>
         previous.width === width && previous.height === height ? previous : { width, height },
       );
@@ -177,16 +101,28 @@ export default function OverviewTreemapCard({
   const children = data?.children ?? [];
   const otherBytes = data?.otherBytes ?? 0;
 
-  const entries: { child: DirectorySummary | null; index: number; value: number }[] = children.map(
-    (child, index) => ({ child, index, value: child.sizeBytes }),
-  );
+  const entries: Entry[] = children.map((child, index) => ({ child, index, value: child.sizeBytes }));
   if (otherBytes > 0) entries.push({ child: null, index: -1, value: otherBytes });
   const visible = entries.filter((entry) => entry.value > 0);
-  const cells = squarify(
-    visible.map((entry) => ({ area: entry.value, index: entry.index })),
+  const layout = layoutTreemap(
+    visible.map((entry) => entry.value),
     size.width,
     size.height,
   );
+  const columns = bandColumns(size.width);
+  const percentOf = (value: number) =>
+    data && data.root.sizeBytes > 0 ? (value / data.root.sizeBytes) * 100 : 0;
+
+  const describe = (entry: Entry) => {
+    const isOther = entry.index === -1;
+    return {
+      isOther,
+      name: isOther ? t("overview.treemap.other") : entry.child?.name ?? "",
+      percent: percentOf(entry.value),
+      fill: isOther ? "var(--type-other)" : PALETTE[Math.abs(entry.index) % PALETTE.length],
+      clickable: !isOther && entry.child?.kind === "directory",
+    };
+  };
 
   const crumbs = buildCrumbs(volume, path);
   const empty = !loading && (error || !data || visible.length === 0);
@@ -239,17 +175,13 @@ export default function OverviewTreemapCard({
           role="group"
           aria-label={t("overview.treemap.title")}
         >
-          {cells.map((cell) => {
-            const entry = visible.find((candidate) => candidate.index === cell.index);
+          {layout.tiles.map((cell) => {
+            const entry = visible[cell.index];
             if (!entry) return null;
-            const isOther = entry.index === -1;
-            const name = isOther ? t("overview.treemap.other") : entry.child?.name ?? "";
-            const percent = data && data.root.sizeBytes > 0 ? (entry.value / data.root.sizeBytes) * 100 : 0;
-            const fill = isOther ? "var(--type-other)" : PALETTE[Math.abs(entry.index) % PALETTE.length];
-            const clickable = !isOther && entry.child?.kind === "directory";
+            const { isOther, name, percent, fill, clickable } = describe(entry);
             return (
               <g
-                key={`${cell.index}-${cell.x}-${cell.y}`}
+                key={`cell-${cell.index}`}
                 className={`tm-cell ${clickable ? "clickable" : ""}`}
                 onClick={() => {
                   if (isOther) return;
@@ -264,6 +196,7 @@ export default function OverviewTreemapCard({
                   }
                 }}
               >
+                <title>{`${name}\n${formatSize(entry.value)} · ${percentText(percent)}`}</title>
                 <rect x={cell.x} y={cell.y} width={cell.w} height={cell.h} rx={6} style={{ fill }} fillOpacity={0.9} stroke="var(--surface)" strokeWidth={2} />
                 {cell.w > 74 && cell.h > 30 && (
                   <text x={cell.x + 12} y={cell.y + 22} className="tm-name">
@@ -278,6 +211,61 @@ export default function OverviewTreemapCard({
               </g>
             );
           })}
+
+          {layout.small.map((index, slot) => {
+            const entry = visible[index];
+            if (!entry) return null;
+            const { name, percent, fill, clickable } = describe(entry);
+            const column = slot % columns;
+            const row = Math.floor(slot / columns);
+            return (
+              <g
+                key={`mini-${index}`}
+                className={`tm-cell ${clickable ? "clickable" : ""}`}
+                onClick={() => {
+                  if (!clickable || !entry.child) return;
+                  onDrill(entry.child.path);
+                }}
+                role={clickable ? "button" : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                onKeyDown={(event) => {
+                  if (clickable && entry.child && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onDrill(entry.child.path);
+                  }
+                }}
+              >
+                <title>{`${name}\n${formatSize(entry.value)} · ${percentText(percent)}`}</title>
+                <rect
+                  x={column * (SWATCH + SWATCH_GAP)}
+                  y={layout.mainHeight + BAND_GAP + row * (SWATCH + SWATCH_GAP)}
+                  width={SWATCH}
+                  height={SWATCH}
+                  rx={1.5}
+                  style={{ fill }}
+                  fillOpacity={0.9}
+                  stroke="var(--surface)"
+                  strokeWidth={1}
+                />
+              </g>
+            );
+          })}
+
+          {layout.overflow > 0 && (
+            <text
+              x={(layout.small.length % columns) * (SWATCH + SWATCH_GAP)}
+              y={
+                layout.mainHeight +
+                BAND_GAP +
+                Math.floor(layout.small.length / columns) * (SWATCH + SWATCH_GAP) +
+                SWATCH -
+                1
+              }
+              className="treemap-more"
+            >
+              +{layout.overflow}
+            </text>
+          )}
         </svg>
       )}
       </div>

@@ -217,7 +217,10 @@
 .overview-page {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  /* Scroll instead of clipping: the charts keep a usable height when the
+     window shrinks, and every card stays reachable. */
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -910,8 +913,9 @@
   grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
   gap: 12px;
   align-items: stretch;
-  flex: 1;
-  min-height: 0;
+  /* Grow into spare height, but never collapse below a readable chart size. */
+  flex: 1 0 auto;
+  min-height: 300px;
 }
 
 .ov-workbench > .ov-card {
@@ -945,6 +949,9 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  /* The global `.treemap` paints the scan page's chart well; the overview
+     charts sit on card surfaces instead. */
+  background: transparent;
 }
 
 .ov-workbench .ranking-card {
@@ -1187,6 +1194,17 @@
 
 .tm-cell:hover rect {
   fill-opacity: 1;
+}
+
+/* Clicking a tile focuses it; the browser's default black outline must not
+   paint a border on the block. Keyboard focus keeps a visible cue. */
+.tm-cell:focus {
+  outline: none;
+}
+
+.tm-cell:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .tm-name {
@@ -1749,6 +1767,7 @@
 
   .ov-workbench {
     grid-template-columns: 1fr;
+    grid-auto-rows: minmax(240px, auto);
   }
 
   .ov-filetype-band .filetype-legend {

@@ -21,6 +21,11 @@ const MAGIC: &[u8; 8] = b"NCDUIDX2";
 const VERSION: u32 = 5;
 const HEADER_LEN: usize = 256;
 const CHECKSUM_OFFSET: usize = 168;
+/// Build engine marker, stored in the header's reserved padding so binaries
+/// that predate it (which ignore the bytes) can still read the snapshot.
+const ENGINE_OFFSET: usize = 36;
+const ENGINE_MFT: u32 = 1;
+const ENGINE_WALK: u32 = 2;
 
 const DELTA_MAGIC: &[u8; 8] = b"NCDUDLT1";
 const DELTA_VERSION: u32 = 1;
@@ -85,6 +90,7 @@ pub(crate) struct IndexHeader {
     pub(crate) truncated: u64,
     pub(crate) volume_serial: u64,
     pub(crate) journal_id: u64,
+    pub(crate) mft_built: bool,
     pub(crate) next_usn: i64,
     pub(crate) built_at: i64,
     pub(crate) index_version: u64,
@@ -92,7 +98,7 @@ pub(crate) struct IndexHeader {
 
 impl IndexHeader {
     pub(crate) fn engine(&self) -> &'static str {
-        if self.journal_id != 0 {
+        if self.mft_built {
             "mft"
         } else {
             "walk"
@@ -120,6 +126,7 @@ struct HeaderData {
     live_count: u32,
     truncated: u32,
     ext_count: u32,
+    engine: u32,
     volume_serial: u64,
     journal_id: u64,
     next_usn: i64,
@@ -180,6 +187,11 @@ fn build_header(
         &(index.truncated_entries.min(u32::MAX as u64) as u32).to_le_bytes(),
     );
     put(&mut header, 32, &(ext_count as u32).to_le_bytes());
+    put(
+        &mut header,
+        ENGINE_OFFSET,
+        &(if index.mft_built { ENGINE_MFT } else { ENGINE_WALK }).to_le_bytes(),
+    );
     put(&mut header, 40, &index.volume_serial.to_le_bytes());
     put(&mut header, 48, &index.journal_id.to_le_bytes());
     put(&mut header, 56, &index.next_usn.to_le_bytes());
@@ -375,6 +387,7 @@ fn parse_header(bytes: &[u8]) -> Result<HeaderData, String> {
         live_count: get_u32(bytes, 24),
         truncated: get_u32(bytes, 28),
         ext_count: get_u32(bytes, 32),
+        engine: get_u32(bytes, ENGINE_OFFSET),
         volume_serial: get_u64(bytes, 40),
         journal_id: get_u64(bytes, 48),
         next_usn: get_i64(bytes, 56),
@@ -487,6 +500,8 @@ fn decode_bytes(bytes: &[u8]) -> Result<Index, String> {
         volume,
         volume_serial: header.volume_serial,
         journal_id: header.journal_id,
+        mft_built: header.engine == ENGINE_MFT
+            || (header.engine == 0 && header.journal_id != 0),
         next_usn: header.next_usn,
         built_at: header.built_at,
         version: header.index_version,
@@ -548,6 +563,8 @@ pub(crate) fn read_header(app: &AppHandle, volume: &str) -> Option<IndexHeader> 
         truncated: parsed.truncated as u64,
         volume_serial: parsed.volume_serial,
         journal_id: parsed.journal_id,
+        mft_built: parsed.engine == ENGINE_MFT
+            || (parsed.engine == 0 && parsed.journal_id != 0),
         next_usn: parsed.next_usn,
         built_at: parsed.built_at,
         index_version: parsed.index_version,
@@ -895,6 +912,17 @@ mod tests {
         assert_eq!(decoded.version, 5);
         assert_eq!(decoded.live_count(), 3);
         assert_eq!(decoded.lookup_ref(11), Some(2));
+    }
+
+    #[test]
+    fn the_build_engine_survives_a_round_trip() {
+        // A journal-less MFT build must not be relabelled as a directory walk
+        // once the snapshot is loaded back.
+        let mut index = Index::new("C");
+        index.mft_built = true;
+        index.journal_id = 0;
+        let decoded = decode(&encode(&index)).expect("decode");
+        assert!(decoded.mft_built);
     }
 
     #[test]

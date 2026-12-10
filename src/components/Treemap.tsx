@@ -2,19 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMou
 import { useI18n } from "../context/I18nContext";
 import { formatSize } from "../lib/format";
 import { typeKey, typeVar } from "../lib/fileType";
+import { BAND_GAP, SWATCH, SWATCH_GAP, bandColumns, layoutTreemap } from "../lib/treemap";
 import type { NodeEntry, TreemapNode } from "../types/scan";
-
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface Layout {
-  node: TreemapNode;
-  rect: Rect;
-}
 
 const asEntry = (node: TreemapNode): NodeEntry => ({
   path: node.path,
@@ -27,95 +16,6 @@ const asEntry = (node: TreemapNode): NodeEntry => ({
   skipped: false,
   error: null,
 });
-
-function worstRatio(sum: number, min: number, max: number, side: number): number {
-  if (side <= 0 || sum <= 0) return Number.POSITIVE_INFINITY;
-  return Math.max(
-    (side * side * max) / (sum * sum),
-    (sum * sum) / (side * side * min),
-  );
-}
-
-const MAX_CHILDREN = 2000;
-
-/** Squarified treemap layout (Bruls, Houtman, van Wijk). */
-function squarify(children: TreemapNode[], width: number, height: number): Layout[] {
-  const items = children
-    .map((child) => ({ node: child, value: Math.max(child.size, 1) }))
-    .sort((a, b) => b.value - a.value);
-  if (!items.length || width <= 0 || height <= 0) return [];
-
-  const total = items.reduce((acc, item) => acc + item.value, 0);
-  const scale = (width * height) / total;
-  const values = items.map((item) => item.value * scale);
-
-  const layouts: Layout[] = [];
-  let index = 0;
-  let itemCursor = 0;
-  let { x, y, w, h } = { x: 0, y: 0, w: width, h: height };
-
-  while (index < values.length && w > 0 && h > 0) {
-    const side = Math.min(w, h);
-    let rowSum = values[index];
-    let rowMin = values[index];
-    let rowMax = values[index];
-    let rowCount = 1;
-    index += 1;
-
-    while (index < values.length) {
-      const value = values[index];
-      const nextSum = rowSum + value;
-      const nextMin = Math.min(rowMin, value);
-      const nextMax = Math.max(rowMax, value);
-      if (
-        worstRatio(nextSum, nextMin, nextMax, side) <=
-        worstRatio(rowSum, rowMin, rowMax, side)
-      ) {
-        rowSum = nextSum;
-        rowMin = nextMin;
-        rowMax = nextMax;
-        rowCount += 1;
-        index += 1;
-      } else {
-        break;
-      }
-    }
-
-    if (w >= h) {
-      const stripWidth = rowSum / h;
-      let cursor = y;
-      for (let i = 0; i < rowCount; i += 1) {
-        const value = values[itemCursor];
-        const itemHeight = value / stripWidth;
-        layouts.push({
-          node: items[itemCursor].node,
-          rect: { x, y: cursor, w: stripWidth, h: itemHeight },
-        });
-        cursor += itemHeight;
-        itemCursor += 1;
-      }
-      x += stripWidth;
-      w -= stripWidth;
-    } else {
-      const stripHeight = rowSum / w;
-      let cursor = x;
-      for (let i = 0; i < rowCount; i += 1) {
-        const value = values[itemCursor];
-        const itemWidth = value / stripHeight;
-        layouts.push({
-          node: items[itemCursor].node,
-          rect: { x: cursor, y, w: itemWidth, h: stripHeight },
-        });
-        cursor += itemWidth;
-        itemCursor += 1;
-      }
-      y += stripHeight;
-      h -= stripHeight;
-    }
-  }
-
-  return layouts;
-}
 
 interface TreemapProps {
   node: TreemapNode | null;
@@ -150,89 +50,136 @@ function Treemap({
     return () => observer.disconnect();
   }, []);
 
-  const layouts = useMemo(() => {
-    if (!node) return [];
-    let visible = node.children
+  const chart = useMemo(() => {
+    if (!node) return null;
+    const visible = node.children
       .filter((child) => {
         const key = typeKey(asEntry(child));
         return !hiddenTypes || !hiddenTypes.has(key);
       })
       .sort((a, b) => b.size - a.size);
-    if (visible.length > MAX_CHILDREN) {
-      const head = visible.slice(0, MAX_CHILDREN - 1);
-      const rest = visible.slice(MAX_CHILDREN - 1);
-      const restSum = rest.reduce((acc, child) => acc + child.size, 0);
-      visible = [
-        ...head,
-        {
-          path: "",
-          name: t("treemap.other", { n: rest.length }),
-          kind: "other",
-          size: restSum,
-          children: [],
-        },
-      ];
-    }
-    return squarify(visible, size.width, size.height).filter(
-      ({ rect }) => rect.w >= 2 && rect.h >= 2,
-    );
-  }, [node, size, hiddenTypes, t]);
+    return {
+      visible,
+      layout: layoutTreemap(
+        visible.map((child) => Math.max(child.size, 1)),
+        size.width,
+        size.height,
+      ),
+    };
+  }, [node, size, hiddenTypes]);
+
+  const visible = chart?.visible ?? [];
+  const tiles = chart?.layout.tiles ?? [];
+  const small = chart?.layout.small ?? [];
+  const overflow = chart?.layout.overflow ?? 0;
+  const mainHeight = chart?.layout.mainHeight ?? size.height;
+  const columns = bandColumns(size.width);
+
+  const activate = (child: TreemapNode) => {
+    if (child.path) onActivate(asEntry(child));
+  };
 
   return (
     <div className="treemap" ref={containerRef}>
-      {layouts.length === 0 && !filesHidden ? (
+      {tiles.length === 0 && small.length === 0 && !filesHidden ? (
         <div className="treemap-empty">{t("treemap.empty")}</div>
       ) : (
         <>
-          {layouts.length > 0 && (
+          {(tiles.length > 0 || small.length > 0) && (
             <svg width={size.width} height={size.height}>
-              {layouts.map(({ node: child, rect }) => {
+              {tiles.map((tile) => {
+                const child = visible[tile.index];
+                if (!child) return null;
                 const entry = asEntry(child);
                 const color = `var(${typeVar(entry)})`;
-                const label = rect.w > 56 && rect.h > 24;
-                const subLabel = rect.w > 70 && rect.h > 40;
+                const label = tile.w > 56 && tile.h > 24;
+                const subLabel = tile.w > 70 && tile.h > 40;
                 return (
                   <g
-                    key={child.path}
+                    key={`cell-${tile.index}`}
                     className="treemap-cell"
-                    onClick={() => {
-                      if (child.path) onActivate(entry);
-                    }}
+                    onClick={() => activate(child)}
                     onContextMenu={(event) => {
-                      if (!child.path) return;
-                      if (!onContextMenu) return;
+                      if (!child.path || !onContextMenu) return;
                       event.preventDefault();
                       onContextMenu(entry, event);
                     }}
                   >
                     <title>{`${child.name}\n${formatSize(child.size)}`}</title>
                     <rect
-                      x={rect.x + 0.5}
-                      y={rect.y + 0.5}
-                      width={Math.max(0, rect.w - 1)}
-                      height={Math.max(0, rect.h - 1)}
+                      x={tile.x + 0.5}
+                      y={tile.y + 0.5}
+                      width={Math.max(0, tile.w - 1)}
+                      height={Math.max(0, tile.h - 1)}
                       rx={3}
                       style={{ fill: color }}
                       fillOpacity={0.88}
                     />
                     {label && (
-                      <text x={rect.x + 6} y={rect.y + 16} className="treemap-label">
-                        {child.name.length > Math.floor(rect.w / 7)
-                          ? `${child.name.slice(0, Math.max(1, Math.floor(rect.w / 7) - 1))}…`
+                      <text x={tile.x + 6} y={tile.y + 16} className="treemap-label">
+                        {child.name.length > Math.floor(tile.w / 7)
+                          ? `${child.name.slice(0, Math.max(1, Math.floor(tile.w / 7) - 1))}…`
                           : child.name}
                       </text>
                     )}
                     {subLabel && (
-                      <text x={rect.x + 6} y={rect.y + 30} className="treemap-size">
+                      <text x={tile.x + 6} y={tile.y + 30} className="treemap-size">
                         {formatSize(child.size)}
                       </text>
                     )}
                   </g>
                 );
               })}
+
+              {small.map((index, slot) => {
+                const child = visible[index];
+                if (!child) return null;
+                const entry = asEntry(child);
+                const column = slot % columns;
+                const row = Math.floor(slot / columns);
+                return (
+                  <g
+                    key={`mini-${index}`}
+                    className="treemap-cell"
+                    onClick={() => activate(child)}
+                    onContextMenu={(event) => {
+                      if (!child.path || !onContextMenu) return;
+                      event.preventDefault();
+                      onContextMenu(entry, event);
+                    }}
+                  >
+                    <title>{`${child.name}\n${formatSize(child.size)}`}</title>
+                    <rect
+                      x={column * (SWATCH + SWATCH_GAP)}
+                      y={mainHeight + BAND_GAP + row * (SWATCH + SWATCH_GAP)}
+                      width={SWATCH}
+                      height={SWATCH}
+                      rx={1.5}
+                      style={{ fill: `var(${typeVar(entry)})` }}
+                      fillOpacity={0.88}
+                    />
+                  </g>
+                );
+              })}
+
+              {overflow > 0 && (
+                <text
+                  x={(small.length % columns) * (SWATCH + SWATCH_GAP)}
+                  y={
+                    mainHeight +
+                    BAND_GAP +
+                    Math.floor(small.length / columns) * (SWATCH + SWATCH_GAP) +
+                    SWATCH -
+                    1
+                  }
+                  className="treemap-more"
+                >
+                  +{overflow}
+                </text>
+              )}
             </svg>
           )}
-          {layouts.length === 0 && filesHidden && (
+          {tiles.length === 0 && small.length === 0 && filesHidden && (
             <div className="treemap-hint">
               <span>{t("treemap.files_hidden_hint")}</span>
               {onShowFiles && (

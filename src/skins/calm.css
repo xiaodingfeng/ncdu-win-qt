@@ -327,8 +327,8 @@ body {
 
 .overview-page,
 .ws-page {
-  padding: 34px 34px 34px;
-  gap: 16px;
+  padding: 30px 24px 26px;
+  gap: 14px;
   background: var(--bg);
 }
 
@@ -354,15 +354,16 @@ body {
 
 .ov-page-head,
 .ws-head {
-  padding-bottom: 14px;
+  padding-bottom: 9px;
   border-bottom: 1px solid var(--border);
 }
 
 .ov-page-titles h1,
 .ws-head-titles h1 {
-  font-size: 30px;
+  font-size: 21px;
   font-weight: 500;
   letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 
 .ov-page-titles p,
@@ -405,6 +406,22 @@ body {
   border-radius: 0;
   background: transparent;
   color: var(--text-sec);
+}
+
+/* A touch of rounding on action buttons instead of hard 90° corners. */
+.btn,
+.btn.primary,
+.ov-btn,
+.ov-primary,
+.menubar-button,
+.ov-disk {
+  border-radius: 4px;
+}
+
+/* Flat hover: no lift or glow. */
+.ov-primary:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 .ov-btn:hover:not(:disabled),

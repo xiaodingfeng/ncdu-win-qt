@@ -254,7 +254,7 @@ impl IndexStore {
                     Ok(index) => (
                         index.live_count(),
                         index.memory_bytes(),
-                        if index.journal_id != 0 { "mft" } else { "walk" },
+                        if index.mft_built { "mft" } else { "walk" },
                         index.truncated_entries,
                     ),
                     Err(_) => (0, 0, "", 0),

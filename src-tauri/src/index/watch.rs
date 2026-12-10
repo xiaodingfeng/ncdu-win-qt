@@ -106,6 +106,16 @@ fn run(app: AppHandle, volume: String, stop: Arc<AtomicBool>) {
         };
         let journal = match mft::query_journal(&volume_handle) {
             Ok(journal) => journal,
+            Err(mft::MftError::JournalInactive) => {
+                // The volume lost its journal while tailing; a directory-walk
+                // rebuild is the only way to keep serving fresh entries.
+                log::warn!(
+                    "[index] USN journal is no longer active; rebuilding volume {volume} as a directory walk"
+                );
+                drop(store);
+                super::commands::spawn_build(app.clone(), Some(vec![volume.clone()]));
+                return;
+            }
             Err(err) => {
                 if query_errors.allow() {
                     log::warn!("[index] USN journal query failed: {err:?}");
