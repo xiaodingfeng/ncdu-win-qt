@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../context/I18nContext";
 import { subscribeScanProgress } from "../lib/scan";
-import { formatCount, formatDuration } from "../lib/format";
+import { formatCount, formatDuration, formatSize } from "../lib/format";
 import type { ScanProgress } from "../types/scan";
 
 interface StatusBarProps {
@@ -10,6 +10,8 @@ interface StatusBarProps {
   error: string | null;
   notice: string | null;
   selectedCount: number;
+  /** Combined size of the selected entries, shown next to the count. */
+  selectedSize?: number;
   /** Elapsed time of the last finished scan, kept visible while idle. */
   elapsedMs?: number | null;
 }
@@ -20,6 +22,7 @@ export default function StatusBar({
   error,
   notice,
   selectedCount,
+  selectedSize = 0,
   elapsedMs = null,
 }: StatusBarProps) {
   const { t } = useI18n();
@@ -79,6 +82,7 @@ export default function StatusBar({
       {selectedCount > 0 && (
         <span className="status-selected">
           {t("page.scan.selected", { n: formatCount(selectedCount) })}
+          {selectedSize > 0 ? ` · ${formatSize(selectedSize)}` : ""}
         </span>
       )}
     </footer>

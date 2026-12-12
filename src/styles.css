@@ -753,6 +753,12 @@ button {
   fill-opacity: 1;
 }
 
+.treemap-cell.selected rect {
+  stroke: var(--primary);
+  stroke-width: 2;
+  fill-opacity: 1;
+}
+
 .treemap-label,
 .treemap-size {
   fill: #ffffff;

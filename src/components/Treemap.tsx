@@ -22,6 +22,10 @@ interface TreemapProps {
   onActivate: (entry: NodeEntry) => void;
   onContextMenu?: (entry: NodeEntry, event: ReactMouseEvent) => void;
   hiddenTypes?: Set<string>;
+  /** Paths currently selected, so tiles can be highlighted. */
+  selected?: Set<string>;
+  /** Ctrl+click toggles a tile, Shift+click selects the visible range. */
+  onSelectPaths?: (paths: string[], additive: boolean) => void;
   /** True when the current folder holds files but the treemap is hiding them. */
   filesHidden?: boolean;
   onShowFiles?: () => void;
@@ -32,12 +36,16 @@ function Treemap({
   onActivate,
   onContextMenu,
   hiddenTypes,
+  selected,
+  onSelectPaths,
   filesHidden = false,
   onShowFiles,
 }: TreemapProps) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 480, height: 360 });
+  // Last tile involved in a selection, used as the anchor for Shift ranges.
+  const anchorRef = useRef<string | null>(null);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -79,6 +87,27 @@ function Treemap({
     if (child.path) onActivate(asEntry(child));
   };
 
+  const click = (child: TreemapNode, event: ReactMouseEvent) => {
+    if (!child.path) return;
+    if (event.ctrlKey || event.metaKey) {
+      anchorRef.current = child.path;
+      onSelectPaths?.([child.path], true);
+      return;
+    }
+    if (event.shiftKey && anchorRef.current && onSelectPaths) {
+      const order = visible.filter((item) => item.path).map((item) => item.path);
+      const from = order.indexOf(anchorRef.current);
+      const to = order.indexOf(child.path);
+      if (from >= 0 && to >= 0) {
+        const [start, end] = from < to ? [from, to] : [to, from];
+        onSelectPaths(order.slice(start, end + 1), false);
+        return;
+      }
+    }
+    anchorRef.current = child.path;
+    activate(child);
+  };
+
   return (
     <div className="treemap" ref={containerRef}>
       {tiles.length === 0 && small.length === 0 && !filesHidden ? (
@@ -97,8 +126,8 @@ function Treemap({
                 return (
                   <g
                     key={`cell-${tile.index}`}
-                    className="treemap-cell"
-                    onClick={() => activate(child)}
+                    className={`treemap-cell ${selected?.has(entry.path) ? "selected" : ""}`}
+                    onClick={(event) => click(child, event)}
                     onContextMenu={(event) => {
                       if (!child.path || !onContextMenu) return;
                       event.preventDefault();
@@ -140,8 +169,8 @@ function Treemap({
                 return (
                   <g
                     key={`mini-${index}`}
-                    className="treemap-cell"
-                    onClick={() => activate(child)}
+                    className={`treemap-cell ${selected?.has(entry.path) ? "selected" : ""}`}
+                    onClick={(event) => click(child, event)}
                     onContextMenu={(event) => {
                       if (!child.path || !onContextMenu) return;
                       event.preventDefault();

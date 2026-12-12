@@ -136,6 +136,8 @@ export default function ScanPage() {
   // the user back if they navigated elsewhere meanwhile.
   const currentPathRef = useRef<string | null>(null);
   currentPathRef.current = current?.path ?? null;
+  // Anchor of the last plain/Ctrl selection, used by Shift range selection.
+  const selectionAnchor = useRef<string | null>(null);
 
   const navigate = useCallback(async (target: string) => {
     const requestId = ++navigationId.current;
@@ -146,6 +148,7 @@ export default function ScanPage() {
       setEntries(view.children);
       setEntriesTotal(view.total);
       setSelected(new Set());
+      selectionAnchor.current = null;
       setQuery("");
       setResults(null);
       setError(null);
@@ -169,6 +172,7 @@ export default function ScanPage() {
       setQuery("");
       setSummary(null);
       setSelected(new Set());
+      selectionAnchor.current = null;
       try {
         await startScan(trimmed, skipHeavy);
       } catch (err) {
@@ -326,6 +330,25 @@ export default function ScanPage() {
     return list;
   }, [activeEntries, isDefaultSort, results, sortKey, sortAsc, parentSize]);
 
+  // Selection may mix list rows with treemap tiles, so names/sizes are
+  // resolved from both sources instead of the currently paged entry list.
+  const selectionMeta = useMemo(() => {
+    const map = new Map<string, { name: string; size: number }>();
+    for (const child of treemap?.children ?? []) {
+      map.set(child.path, { name: child.name, size: child.size });
+    }
+    for (const entry of sortedEntries) {
+      map.set(entry.path, { name: entry.name, size: entry.size });
+    }
+    return map;
+  }, [sortedEntries, treemap]);
+
+  const selectedSize = useMemo(() => {
+    let total = 0;
+    for (const path of selected) total += selectionMeta.get(path)?.size ?? 0;
+    return total;
+  }, [selected, selectionMeta]);
+
   const loadMore = useCallback(async () => {
     if (!current || loadingMore.current || entries.length >= entriesTotal) return;
     loadingMore.current = true;
@@ -382,14 +405,64 @@ export default function ScanPage() {
     [navigate],
   );
 
-  const select = useCallback((entry: NodeEntry, additive: boolean) => {
+  const select = useCallback(
+    (entry: NodeEntry, additive: boolean, range = false) => {
+      if (range && selectionAnchor.current) {
+        const paths = sortedEntries.map((item) => item.path);
+        const from = paths.indexOf(selectionAnchor.current);
+        const to = paths.indexOf(entry.path);
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from];
+          setSelected((previous) => {
+            const next = new Set(additive ? previous : []);
+            for (let index = start; index <= end; index += 1) next.add(paths[index]);
+            return next;
+          });
+          return;
+        }
+      }
+      selectionAnchor.current = entry.path;
+      setSelected((previous) => {
+        const next = additive ? new Set(previous) : new Set<string>();
+        if (additive && previous.has(entry.path)) next.delete(entry.path);
+        else next.add(entry.path);
+        return next;
+      });
+    },
+    [sortedEntries],
+  );
+
+  // Ctrl+click toggles a treemap tile, Shift+click replaces the selection with
+  // the clicked range computed by the treemap's own visual order.
+  const selectPaths = useCallback((paths: string[], additive: boolean) => {
     setSelected((previous) => {
       const next = additive ? new Set(previous) : new Set<string>();
-      if (additive && previous.has(entry.path)) next.delete(entry.path);
-      else next.add(entry.path);
+      for (const path of paths) {
+        if (additive && previous.has(path)) next.delete(path);
+        else next.add(path);
+      }
       return next;
     });
   }, []);
+
+  /** Ctrl+A selects everything in the current view, loading the remaining
+   * pages first so "all" never silently means "first 200 rows". */
+  const selectAll = useCallback(async () => {
+    if (!current) return;
+    let list = activeEntries;
+    if (!results && entries.length < entriesTotal) {
+      try {
+        const view = await getDirectory(current.path);
+        setEntries(view.children);
+        setEntriesTotal(view.total);
+        list = view.children;
+      } catch {
+        /* fall back to the rows already loaded */
+      }
+    }
+    selectionAnchor.current = null;
+    setSelected(new Set(list.map((entry) => entry.path)));
+  }, [activeEntries, current, entries.length, entriesTotal, results]);
 
   const browse = useCallback(async () => {
     const picked = await open({ directory: true, multiple: false, title: t("button.browse") });
@@ -547,6 +620,7 @@ export default function ScanPage() {
           /* keep the first page */
         }
         setSelected(new Set([target]));
+        selectionAnchor.current = target;
       })();
     };
     const handleProperties = (event: Event) => {
@@ -588,19 +662,21 @@ export default function ScanPage() {
 
   const requestDelete = useCallback(
     (permanent: boolean, target?: NodeEntry) => {
-      const source = target
-        ? selected.has(target.path)
-          ? activeEntries.filter((entry) => selected.has(entry.path))
-          : [target]
-        : activeEntries.filter((entry) => selected.has(entry.path));
-      if (!source.length) return;
+      // A right-clicked row outside the current selection deletes just itself,
+      // otherwise every selected path is targeted (including treemap tiles
+      // that are not part of the paged list).
+      const paths =
+        target && !selected.has(target.path) ? [target.path] : Array.from(selected);
+      if (!paths.length) return;
       setConfirm({
         permanent,
-        paths: source.map((entry) => entry.path),
-        names: source.map((entry) => entry.name),
+        paths,
+        names: paths.map(
+          (path) => selectionMeta.get(path)?.name ?? path.split(/[\\/]/).pop() ?? path,
+        ),
       });
     },
-    [activeEntries, selected],
+    [selected, selectionMeta],
   );
 
   const performDelete = async (paths: string[], permanent: boolean) => {
@@ -703,7 +779,10 @@ export default function ScanPage() {
 
   const openContextMenu = useCallback(
     (entry: NodeEntry, event: MouseEvent) => {
-      if (!selected.has(entry.path)) setSelected(new Set([entry.path]));
+      if (!selected.has(entry.path)) {
+        selectionAnchor.current = entry.path;
+        setSelected(new Set([entry.path]));
+      }
       setMenu({ x: event.clientX, y: event.clientY, entry });
     },
     [selected],
@@ -711,7 +790,10 @@ export default function ScanPage() {
 
   const treeContextMenu = useCallback(
     (entry: NodeEntry, event: MouseEvent) => {
-      if (!selected.has(entry.path)) setSelected(new Set([entry.path]));
+      if (!selected.has(entry.path)) {
+        selectionAnchor.current = entry.path;
+        setSelected(new Set([entry.path]));
+      }
       setTreeMenu({ x: event.clientX, y: event.clientY, entry });
     },
     [selected],
@@ -734,6 +816,7 @@ export default function ScanPage() {
       setResults(null);
       setQuery("");
       setSelected(new Set());
+      selectionAnchor.current = null;
       setNotice(t("status.released"));
     } catch (err) {
       setError(String(err));
@@ -751,9 +834,7 @@ export default function ScanPage() {
 
   const menuItems = (entry: NodeEntry): MenuItem[] => {
     const sources =
-      selected.has(entry.path) && selected.size > 1
-        ? activeEntries.filter((item) => selected.has(item.path)).map((item) => item.path)
-        : [entry.path];
+      selected.has(entry.path) && selected.size > 1 ? Array.from(selected) : [entry.path];
     const analyze = () => {
       const prompt = buildAiPrompt(entry);
       setAiSession((previous) => ({
@@ -840,14 +921,18 @@ export default function ScanPage() {
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
         event.preventDefault();
         void browse();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        void selectAll();
       } else if (event.key === "Escape") {
         setQuery("");
         setSelected(new Set());
+        selectionAnchor.current = null;
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeEntries, browse, current, path, requestDelete, runScan, selected, activate, navigate]);
+  }, [activeEntries, browse, current, path, requestDelete, runScan, selected, activate, navigate, selectAll]);
 
 
   const confirmBody = confirm
@@ -1027,6 +1112,8 @@ export default function ScanPage() {
               onActivate={activate}
               hiddenTypes={hiddenTypes}
               onContextMenu={treeContextMenu}
+              selected={selected}
+              onSelectPaths={selectPaths}
               filesHidden={filesHidden}
               onShowFiles={showFilesAll}
             />
@@ -1051,6 +1138,7 @@ export default function ScanPage() {
         error={error}
         notice={notice}
         selectedCount={selected.size}
+        selectedSize={selectedSize}
         elapsedMs={summary?.elapsedMs ?? null}
       />
 

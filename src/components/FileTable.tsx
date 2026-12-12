@@ -20,7 +20,7 @@ interface FileTableProps {
   selected: Set<string>;
   onSort: (key: SortKey) => void;
   onActivate: (entry: NodeEntry) => void;
-  onSelect: (entry: NodeEntry, additive: boolean) => void;
+  onSelect: (entry: NodeEntry, additive: boolean, range: boolean) => void;
   onContextMenu?: (entry: NodeEntry, event: MouseEvent) => void;
   total?: number;
   onLoadMore?: () => void;
@@ -121,7 +121,9 @@ function FileTable({
                   role="row"
                   tabIndex={0}
                   title={entry.path}
-                  onClick={(event) => onSelect(entry, event.ctrlKey || event.metaKey)}
+                  onClick={(event) =>
+                    onSelect(entry, event.ctrlKey || event.metaKey, event.shiftKey)
+                  }
                   onContextMenu={(event) => {
                     event.preventDefault();
                     onContextMenu?.(entry, event);
