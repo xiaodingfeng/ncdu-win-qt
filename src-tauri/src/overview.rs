@@ -47,11 +47,14 @@ const EXECUTABLE: &[&str] = &[".exe", ".msi", ".app", ".appimage", ".deb", ".rpm
 const DATA: &[&str] = &[".csv", ".tsv", ".db", ".sqlite", ".sqlite3", ".mdb", ".accdb", ".parquet", ".feather", ".h5", ".hdf5"];
 
 /// Extension bucket for a file type. Mirrors `src/lib/fileType.ts` so the home
-/// page and the space-analysis list always agree.
+/// page and the space-analysis list always agree. Allocation-free: every list
+/// entry is a dotted lowercase extension, so the bare extension is compared
+/// against each entry without its leading dot.
 pub(crate) fn category_of_ext(extension: &str) -> usize {
-    let ext = extension.to_ascii_lowercase();
-    let dotted = format!(".{ext}");
-    let matches = |list: &[&str]| list.contains(&dotted.as_str());
+    let matches = |list: &[&str]| {
+        list.iter()
+            .any(|item| extension.eq_ignore_ascii_case(&item[1..]))
+    };
     if matches(VIDEO) {
         0
     } else if matches(IMAGE) {
@@ -997,6 +1000,13 @@ fn compute_summary(app: &AppHandle, preferred: Option<String>) -> OverviewSummar
 fn scan_file_types(index: &Index) -> PersistedFileTypes {
     let mut type_bytes = [0u64; 9];
     let mut type_counts = [0u64; 9];
+    // Bucket each interned extension once, then index the table per file:
+    // no per-file lowercase or dotted-string allocation.
+    let categories: Vec<usize> = index
+        .exts
+        .iter()
+        .map(|ext| category_of_ext(ext))
+        .collect();
     for slot in 1..index.len() {
         let idx = slot as u32;
         if !index.is_live(idx) || index.is_dir(idx) {
@@ -1006,8 +1016,7 @@ fn scan_file_types(index: &Index) -> PersistedFileTypes {
             continue;
         }
         let ext_id = index.ext_ids[slot] as usize;
-        let extension = index.exts.get(ext_id).map(String::as_str).unwrap_or("");
-        let category = category_of_ext(extension);
+        let category = categories.get(ext_id).copied().unwrap_or(8);
         type_bytes[category] = type_bytes[category].saturating_add(index.sizes[slot]);
         type_counts[category] += 1;
     }

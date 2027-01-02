@@ -851,26 +851,83 @@ impl ScanState {
         }
     }
 
-    fn search(&self, start: u32, query: &str, limit: usize, results: &mut Vec<NodeEntry>) {
+    fn search(
+        &self,
+        start: u32,
+        pattern: &WildcardPattern,
+        limit: usize,
+        results: &mut Vec<NodeEntry>,
+    ) {
         if results.len() >= limit {
             return;
         }
         let node = &self.arena[start as usize];
-        if wildcard_match(&node.name, query) {
+        if pattern.matches(&node.name) {
             results.push(self.entry(start));
         }
         for child in &node.children {
             if results.len() >= limit {
                 break;
             }
-            self.search(*child, query, limit, results);
+            self.search(*child, pattern, limit, results);
         }
     }
 }
 
-fn wildcard_match(text: &str, pattern: &str) -> bool {
-    let text: Vec<char> = text.to_lowercase().chars().collect();
-    let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
+/// Wildcard pattern compiled once per search. ASCII names (the common case)
+/// are matched byte-wise with no allocation at all; non-ASCII names fall back
+/// to lowercased character vectors to keep full Unicode case folding.
+struct WildcardPattern {
+    chars: Vec<char>,
+    ascii: Option<Vec<u8>>,
+}
+
+impl WildcardPattern {
+    fn compile(pattern: &str) -> Self {
+        let chars: Vec<char> = pattern.to_lowercase().chars().collect();
+        let ascii = pattern
+            .is_ascii()
+            .then(|| pattern.bytes().map(|byte| byte.to_ascii_lowercase()).collect());
+        Self { chars, ascii }
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        if let (Some(pattern), true) = (&self.ascii, text.is_ascii()) {
+            return wildcard_bytes(text.as_bytes(), pattern);
+        }
+        let chars: Vec<char> = text.to_lowercase().chars().collect();
+        wildcard_chars(&chars, &self.chars)
+    }
+}
+
+fn wildcard_bytes(text: &[u8], pattern: &[u8]) -> bool {
+    let (mut ti, mut pi) = (0usize, 0usize);
+    let (mut star, mut matched) = (None, 0usize);
+    while ti < text.len() {
+        if pi < pattern.len()
+            && (pattern[pi] == b'?' || pattern[pi] == text[ti].to_ascii_lowercase())
+        {
+            ti += 1;
+            pi += 1;
+        } else if pi < pattern.len() && pattern[pi] == b'*' {
+            star = Some(pi);
+            matched = ti;
+            pi += 1;
+        } else if let Some(star_index) = star {
+            pi = star_index + 1;
+            matched += 1;
+            ti = matched;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == b'*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+fn wildcard_chars(text: &[char], pattern: &[char]) -> bool {
     let (mut ti, mut pi) = (0usize, 0usize);
     let (mut star, mut matched) = (None, 0usize);
     while ti < text.len() {
@@ -1174,42 +1231,59 @@ pub fn get_directory(
 }
 
 #[tauri::command]
-pub fn get_treemap(
-    store: State<'_, ScanStore>,
+pub async fn get_treemap(
+    app: AppHandle,
     path: String,
     depth: Option<u32>,
     show_files: Option<bool>,
 ) -> Result<TreemapNode, String> {
-    let state = store.snapshot().ok_or("no scan result")?;
-    let index = state
-        .find(Path::new(&path))
-        .ok_or("path not in scan result")?;
-    Ok(state.treemap(index, depth.unwrap_or(1), show_files.unwrap_or(true)))
+    tauri::async_runtime::spawn_blocking(move || -> Result<TreemapNode, String> {
+        let _probe = crate::memprobe::span("scan.treemap");
+        let store = app.state::<ScanStore>();
+        let state = store
+            .snapshot()
+            .ok_or_else(|| "no scan result".to_string())?;
+        let index = state
+            .find(Path::new(&path))
+            .ok_or_else(|| "path not in scan result".to_string())?;
+        Ok(state.treemap(index, depth.unwrap_or(1), show_files.unwrap_or(true)))
+    })
+    .await
+    .map_err(|err| format!("treemap task failed: {err}"))?
 }
 
 #[tauri::command]
-pub fn search_tree(
-    store: State<'_, ScanStore>,
+pub async fn search_tree(
+    app: AppHandle,
     path: String,
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<NodeEntry>, String> {
-    let trimmed = query.trim();
+    let trimmed = query.trim().to_string();
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let state = store.snapshot().ok_or("no scan result")?;
-    let index = state
-        .find(Path::new(&path))
-        .ok_or("path not in scan result")?;
-    let mut results = Vec::new();
-    let pattern = if trimmed.contains('*') || trimmed.contains('?') {
-        trimmed.to_string()
-    } else {
-        format!("*{trimmed}*")
-    };
-    state.search(index, &pattern, limit.unwrap_or(500), &mut results);
-    Ok(results)
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<NodeEntry>, String> {
+        let store = app.state::<ScanStore>();
+        let state = store
+            .snapshot()
+            .ok_or_else(|| "no scan result".to_string())?;
+        let index = state
+            .find(Path::new(&path))
+            .ok_or_else(|| "path not in scan result".to_string())?;
+        let pattern = if trimmed.contains('*') || trimmed.contains('?') {
+            trimmed
+        } else {
+            format!("*{trimmed}*")
+        };
+        // Compile once; the pattern is reused for every node in the subtree.
+        let pattern = WildcardPattern::compile(&pattern);
+        let mut results = Vec::new();
+        state.search(index, &pattern, limit.unwrap_or(500), &mut results);
+        Ok(results)
+    })
+    .await
+    .map_err(|err| format!("search task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1410,7 +1484,8 @@ mod tests {
     fn search_and_treemap_keep_full_paths() {
         let state = sample_state();
         let mut results = Vec::new();
-        state.search(state.root, "*alpha*", 10, &mut results);
+        let pattern = WildcardPattern::compile("*alpha*");
+        state.search(state.root, &pattern, 10, &mut results);
         assert!(results.iter().any(|entry| entry.path == r"C:\Alpha\alpha.bin"));
         assert!(results.iter().any(|entry| entry.path == r"C:\beta\alpha.txt"));
 
@@ -1418,6 +1493,27 @@ mod tests {
         assert_eq!(tree.path, r"C:\");
         assert!(tree.children.iter().any(|child| child.path == r"C:\beta"));
         assert!(tree.children.iter().any(|child| child.path == r"C:\Alpha"));
+    }
+
+    #[test]
+    fn compiled_wildcard_matches_ascii_and_unicode_like_before() {
+        let cases = [
+            ("alpha.txt", "*alpha*", true),
+            ("ALPHA.TXT", "*alpha*", true),
+            ("alpha.txt", "*.txt", true),
+            ("alpha.txt", "a?pha.*", true),
+            ("alpha.txt", "*.log", false),
+            ("报告 Final.TXT", "*final*", true),
+            ("报告 Final.TXT", "报告*", true),
+            ("ÄPFEL", "äpfel", true),
+            ("mixed/Äpfel.txt", "**.TXT", true),
+            ("", "*", true),
+            ("abc", "", false),
+        ];
+        for (text, pattern, expected) in cases {
+            let compiled = WildcardPattern::compile(pattern);
+            assert_eq!(compiled.matches(text), expected, "{text} vs {pattern}");
+        }
     }
 
     #[test]

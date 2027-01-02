@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../context/I18nContext";
 import PageHeader from "../PageHeader";
 import CleanupPanel from "../CleanupPanel";
-import AiDialog from "../AiDialog";
 import { indexVolumes } from "../../lib/index";
 import { defaultPath, getScanRoot } from "../../lib/scan";
 import type { VolumeInfo } from "../../types/index";
@@ -12,7 +11,6 @@ export default function CleanupPage() {
   const [root, setRoot] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [ai, setAi] = useState({ open: false, key: 0, subject: "", prompt: "" });
   const [volumes, setVolumes] = useState<VolumeInfo[]>([]);
 
   // Read the scan root once. Later visits keep the selected drive and the
@@ -55,12 +53,9 @@ export default function CleanupPage() {
   const handleCleaned = useCallback(() => undefined, []);
 
   const handleAi = (subject: string, prompt: string) => {
-    setAi((previous) => ({
-      open: true,
-      key: previous.key + 1,
-      subject,
-      prompt,
-    }));
+    window.dispatchEvent(
+      new CustomEvent("ncduwin:open-ai-analysis", { detail: { subject, prompt } }),
+    );
   };
 
   return (
@@ -101,17 +96,6 @@ export default function CleanupPage() {
           onAiAnalyze={handleAi}
         />
       </div>
-      <AiDialog
-        key={ai.key}
-        open={ai.open}
-        subject={ai.subject}
-        initialPrompt={ai.prompt}
-        onClose={() => setAi((previous) => ({ ...previous, open: false }))}
-        onConfigure={() => {
-          setAi((previous) => ({ ...previous, open: false }));
-          window.dispatchEvent(new CustomEvent("ncduwin:open-ai-settings"));
-        }}
-      />
     </div>
   );
 }

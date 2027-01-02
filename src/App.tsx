@@ -41,8 +41,14 @@ type DialogId =
   | "update"
   | "feedback"
   | "aiSettings"
-  | "aiQa"
   | null;
+
+interface AiDialogState {
+  open: boolean;
+  triggerKey: number;
+  subject?: string;
+  initialPrompt?: string;
+}
 
 export default function App() {
   const { settings, error, reload } = useSettings();
@@ -50,6 +56,7 @@ export default function App() {
   const config = useAppConfig();
   const shell = SHELL_TEXT[language];
   const [dialog, setDialog] = useState<DialogId>(null);
+  const [aiDialog, setAiDialog] = useState<AiDialogState>({ open: false, triggerKey: 0 });
   const [helpOverlay, setHelpOverlay] = useState<"update" | "about" | "feedback" | null>(null);
   const [themeOverlay, setThemeOverlay] = useState(false);
   const [page, setPage] = useState<NavId>("overview");
@@ -165,6 +172,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // One shared AI dialog for every entry point (menu Q&A, right-click
+    // analysis, cleanup analysis). A fresh triggerKey resets the view even
+    // when the dialog is already open.
+    const openAnalysis = (event: Event) => {
+      const detail = (event as CustomEvent<{ subject?: string; prompt?: string }>).detail;
+      setDialog(null);
+      setAiDialog((previous) => ({
+        open: true,
+        triggerKey: previous.triggerKey + 1,
+        subject: detail?.subject,
+        initialPrompt: detail?.prompt,
+      }));
+    };
+    window.addEventListener("ncduwin:open-ai-analysis", openAnalysis);
+    return () => window.removeEventListener("ncduwin:open-ai-analysis", openAnalysis);
+  }, []);
+
+  const openAiQa = () => {
+    setDialog(null);
+    setAiDialog((previous) => ({
+      open: true,
+      triggerKey: previous.triggerKey + 1,
+      subject: undefined,
+      initialPrompt: undefined,
+    }));
+  };
+
+  useEffect(() => {
     // Search lives on its own page now; menu actions and the overview's
     // category links both route here instead of opening an overlay.
     const openSearch = () => openPage("search");
@@ -233,7 +268,7 @@ export default function App() {
         onUpdate={() => setDialog("update")}
         onFeedback={() => setDialog("feedback")}
         onAiSettings={() => setDialog("aiSettings")}
-        onAiQa={() => setDialog("aiQa")}
+        onAiQa={openAiQa}
         onOpenSettings={() => setDialog("settings")}
       />
       <div className="app-body">
@@ -318,10 +353,16 @@ export default function App() {
       <FeedbackDialog open={helpOverlay === "feedback"} onClose={() => setHelpOverlay(null)} />
       <AiSettingsDialog open={dialog === "aiSettings"} onClose={() => setDialog(null)} />
       <AiDialog
-        open={dialog === "aiQa"}
-        systemPrompt={t("ai.qa.system")}
-        onClose={() => setDialog(null)}
-        onConfigure={() => setDialog("aiSettings")}
+        open={aiDialog.open}
+        triggerKey={aiDialog.triggerKey}
+        subject={aiDialog.subject}
+        systemPrompt={aiDialog.initialPrompt ? undefined : t("ai.qa.system")}
+        initialPrompt={aiDialog.initialPrompt}
+        onClose={() => setAiDialog((previous) => ({ ...previous, open: false }))}
+        onConfigure={() => {
+          setAiDialog((previous) => ({ ...previous, open: false }));
+          setDialog("aiSettings");
+        }}
       />
 
       {error && <div className="global-error">{error}</div>}

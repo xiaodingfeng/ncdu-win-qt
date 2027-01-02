@@ -1,5 +1,6 @@
 mod cleanup;
 mod ai;
+mod ai_history;
 mod appmove;
 mod appsync;
 mod config;
@@ -7,6 +8,7 @@ mod elevate;
 mod index;
 mod legacy;
 mod locker;
+mod memprobe;
 mod mft;
 mod misc;
 mod ops;
@@ -181,6 +183,11 @@ pub fn run() {
             ai::ai_fetch_models,
             ai::ai_chat,
             ai::ai_cancel,
+            ai_history::ai_sessions_list,
+            ai_history::ai_session_load,
+            ai_history::ai_session_save,
+            ai_history::ai_sessions_delete,
+            ai_history::ai_sessions_search,
             misc::check_update,
             misc::is_portable,
             misc::submit_feedback,

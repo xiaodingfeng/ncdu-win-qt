@@ -516,9 +516,12 @@ fn decode_bytes(bytes: &[u8]) -> Result<Index, String> {
         ext_ids,
         flags,
         exts,
+        ext_index: Default::default(),
+        delete_scratch: Vec::new(),
         live_count: header.live_count,
         ref_order: Vec::new(),
     };
+    index.rebuild_ext_index();
     index.rebuild_refs();
     Ok(index)
 }

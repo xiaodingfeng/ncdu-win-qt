@@ -1,13 +1,24 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
 
 use crate::{config, settings};
 
-static BUSY: AtomicBool = AtomicBool::new(false);
-static CANCEL: AtomicBool = AtomicBool::new(false);
+/// ID of the currently running request, or 0 when idle. Each request carries a
+/// unique ID so events from a cancelled/older request can never be mistaken for
+/// the new one, and a late cleanup cannot clear the newer request's active flag.
+static ACTIVE_ID: AtomicU64 = AtomicU64::new(0);
+/// Cancellation channel of the active request; dropping/aborting the stream
+/// future immediately releases the HTTP connection and clears ACTIVE_ID.
+static CANCEL_TX: Mutex<Option<(u64, oneshot::Sender<()>)>> = Mutex::new(None);
+
+fn cancel_slot() -> std::sync::MutexGuard<'static, Option<(u64, oneshot::Sender<()>)>> {
+    CANCEL_TX.lock().unwrap_or_else(|err| err.into_inner())
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,12 +43,22 @@ pub struct ChatMessage {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AiChunk {
+    id: u64,
     delta: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiDone {
+    id: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AiError {
+    id: u64,
     message: String,
 }
 
@@ -220,21 +241,46 @@ pub fn ai_chat(
     app: AppHandle,
     messages: Vec<ChatMessage>,
     model: Option<String>,
+    request_id: u64,
 ) -> Result<(), String> {
-    if BUSY.swap(true, Ordering::SeqCst) {
+    if request_id == 0 {
+        return Err("invalid request id".to_string());
+    }
+    if ACTIVE_ID
+        .compare_exchange(0, request_id, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return Err("another AI request is already running".to_string());
     }
-    CANCEL.store(false, Ordering::SeqCst);
+    let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
+    *cancel_slot() = Some((request_id, cancel_tx));
 
     tauri::async_runtime::spawn(async move {
-        let result = run_chat(app.clone(), messages, model).await;
-        BUSY.store(false, Ordering::SeqCst);
-        match result {
-            Ok(()) => {
-                let _ = app.emit("ai://done", ());
+        // Dropping `run_chat` on cancel closes the underlying HTTP request at
+        // once instead of waiting for the next SSE chunk or the 300s timeout.
+        let outcome = tokio::select! {
+            result = run_chat(app.clone(), messages, model, request_id) => Some(result),
+            _ = cancel_rx => None,
+        };
+        {
+            let mut slot = cancel_slot();
+            if matches!(*slot, Some((id, _)) if id == request_id) {
+                *slot = None;
             }
-            Err(err) => {
-                let _ = app.emit("ai://error", AiError { message: err });
+        }
+        let _ = ACTIVE_ID.compare_exchange(request_id, 0, Ordering::SeqCst, Ordering::SeqCst);
+        match outcome {
+            Some(Ok(())) | None => {
+                let _ = app.emit("ai://done", AiDone { id: request_id });
+            }
+            Some(Err(err)) => {
+                let _ = app.emit(
+                    "ai://error",
+                    AiError {
+                        id: request_id,
+                        message: err,
+                    },
+                );
             }
         }
     });
@@ -245,6 +291,7 @@ async fn run_chat(
     app: AppHandle,
     messages: Vec<ChatMessage>,
     override_model: Option<String>,
+    request_id: u64,
 ) -> Result<(), String> {
     let settings = settings::load_or_init(&app)?;
     let base = settings.ai.base_url.trim().trim_end_matches('/').to_string();
@@ -298,9 +345,6 @@ async fn run_chat(
 
     use futures_util::StreamExt;
     while let Some(chunk) = stream.next().await {
-        if CANCEL.load(Ordering::SeqCst) {
-            break;
-        }
         let bytes = chunk.map_err(|err| err.to_string())?;
         buffer.extend_from_slice(&bytes);
         while let Some((position, separator)) = find_event_end(&buffer) {
@@ -329,7 +373,13 @@ async fn run_chat(
                     .and_then(|content| content.as_str())
                 {
                     if !delta.is_empty() {
-                        let _ = app.emit("ai://chunk", AiChunk { delta: delta.to_string() });
+                        let _ = app.emit(
+                            "ai://chunk",
+                            AiChunk {
+                                id: request_id,
+                                delta: delta.to_string(),
+                            },
+                        );
                     }
                 }
             }
@@ -367,8 +417,18 @@ fn find_event_end(buffer: &[u8]) -> Option<(usize, usize)> {
 }
 
 #[tauri::command]
-pub fn ai_cancel() -> Result<(), String> {
-    CANCEL.store(true, Ordering::SeqCst);
+pub fn ai_cancel(request_id: Option<u64>) -> Result<(), String> {
+    let mut slot = cancel_slot();
+    if let Some((id, tx)) = slot.take() {
+        if request_id.is_none() || request_id == Some(id) {
+            let _ = tx.send(());
+            // Release the slot immediately so a follow-up question can start
+            // without waiting for the cancelled task to be scheduled again.
+            let _ = ACTIVE_ID.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+        } else {
+            *slot = Some((id, tx));
+        }
+    }
     Ok(())
 }
 

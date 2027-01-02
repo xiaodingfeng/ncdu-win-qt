@@ -32,7 +32,7 @@ memmap2 = "0.9"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "stream", "json"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["macros", "time"] }
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -42,6 +42,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_IO",
     "Win32_System_Memory",
     "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
     "Win32_System_RemoteDesktop",
     "Win32_System_RestartManager",
     "Win32_System_SystemInformation",

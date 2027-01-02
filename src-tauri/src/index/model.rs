@@ -2,6 +2,8 @@
 //! live in one UTF-8 pool and paths are rebuilt from the parent chain only when
 //! a caller actually needs them.
 
+use std::collections::HashMap;
+
 pub(crate) const FLAG_DIRECTORY: u8 = 0x01;
 pub(crate) const FLAG_HIDDEN: u8 = 0x02;
 pub(crate) const FLAG_DELETED: u8 = 0x80;
@@ -15,6 +17,37 @@ const MAX_DEPTH: u32 = 512;
 
 /// Root of a volume in the USN journal is always file reference 5.
 pub(crate) const VOLUME_ROOT_REF: u64 = 5;
+
+/// States stored in `Index::delete_scratch`, two bits per slot. 0 means
+/// "not visited yet".
+const STATE_ALIVE: u8 = 1;
+const STATE_DEAD: u8 = 2;
+
+/// Fixed per-entry storage across the parallel arrays:
+/// name_offsets(4) + name_lens(2) + parents(4) + file_refs(8) + sizes(8) +
+/// mtimes(4) + ext_ids(2) + flags(1) + ref_order(4) = 37 bytes.
+#[cfg(test)]
+const FIXED_BYTES_PER_ENTRY: usize = 4 + 2 + 4 + 8 + 8 + 4 + 2 + 1 + 4;
+/// Hard ceiling for the fixed per-entry cost. Raising it needs a memory
+/// budget review: 5M entries at 37 B is already ~185 MB before names.
+#[cfg(test)]
+const FIXED_BYTES_BUDGET: usize = 37;
+
+#[inline]
+fn scratch_state(scratch: &[u64], slot: usize) -> u8 {
+    let bit = slot * 2;
+    ((scratch[bit >> 6] >> (bit & 63)) & 0b11) as u8
+}
+
+/// Writes a two-bit state. `bit = slot * 2` is always even, so both bits stay
+/// inside one 64-bit word.
+#[inline]
+fn set_scratch_state(scratch: &mut [u64], slot: usize, state: u8) {
+    let bit = slot * 2;
+    let word = &mut scratch[bit >> 6];
+    let shift = bit & 63;
+    *word = (*word & !(0b11u64 << shift)) | ((state as u64 & 0b11) << shift);
+}
 
 pub(crate) fn extension_of(name: &str) -> &str {
     match name.rfind('.') {
@@ -90,6 +123,14 @@ pub(crate) struct Index {
     pub(crate) ext_ids: Vec<u16>,
     pub(crate) flags: Vec<u8>,
     pub(crate) exts: Vec<String>,
+    /// Lookup sidecar for `exts` (extension → id). Rebuilt whenever an index is
+    /// decoded; never persisted. A few hundred entries, so its footprint is
+    /// negligible and independent of the entry count.
+    pub(crate) ext_index: HashMap<String, u16>,
+    /// Reused scratch for `mark_many_deleted`: two bits per slot (resolved /
+    /// dead) packed into 64-bit words, i.e. `slots / 4` bytes at most. Never
+    /// persisted and never oversized, so a delete batch allocates nothing.
+    pub(crate) delete_scratch: Vec<u64>,
     /// Number of slots without `FLAG_DELETED`, maintained incrementally so
     /// status queries never scan the whole index.
     pub(crate) live_count: u32,
@@ -120,12 +161,25 @@ impl Index {
             ext_ids: Vec::new(),
             flags: Vec::new(),
             exts: vec![String::new()],
+            ext_index: HashMap::new(),
+            delete_scratch: Vec::new(),
             live_count: 0,
             ref_order: Vec::new(),
         };
+        index.rebuild_ext_index();
         // Slot 0 is the volume root: an empty name whose parent is itself.
         index.push_entry(VOLUME_ROOT_REF, u32::MAX, "", ATTRIBUTE_DIRECTORY, 0, 0);
         index
+    }
+
+    /// Rebuilds the extension lookup sidecar from the persisted id → name list.
+    pub(crate) fn rebuild_ext_index(&mut self) {
+        self.ext_index = self
+            .exts
+            .iter()
+            .enumerate()
+            .map(|(id, ext)| (ext.clone(), id as u16))
+            .collect();
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -156,10 +210,7 @@ impl Index {
 
     /// Resolves an extension to its numeric id, used to compile `ext:` terms.
     pub(crate) fn ext_id(&self, extension: &str) -> Option<u16> {
-        self.exts
-            .iter()
-            .position(|value| value == extension)
-            .map(|position| position as u16)
+        self.ext_index.get(extension).copied()
     }
 
     pub(crate) fn is_dir(&self, idx: u32) -> bool {
@@ -214,15 +265,18 @@ impl Index {
     }
 
     pub(crate) fn intern_ext(&mut self, name: &str) -> u16 {
-        let extension = extension_of(name).to_ascii_lowercase();
+        let extension = extension_of(name);
         if extension.is_empty() {
             return 0;
         }
-        if let Some(position) = self.exts.iter().position(|ext| *ext == extension) {
-            return position as u16;
+        let extension = extension.to_ascii_lowercase();
+        if let Some(id) = self.ext_index.get(&extension) {
+            return *id;
         }
-        self.exts.push(extension);
-        (self.exts.len() - 1) as u16
+        let id = self.exts.len() as u16;
+        self.exts.push(extension.clone());
+        self.ext_index.insert(extension, id);
+        id
     }
 
     pub(crate) fn push_entry(
@@ -348,55 +402,79 @@ impl Index {
         if roots.is_empty() {
             return;
         }
-        // 0 unknown / 1 alive / 2 deleted. Resolving every slot once with an
-        // ancestor walk is O(n) and never rescans the table.
-        let mut memo = vec![0u8; self.flags.len()];
+        let slots = self.flags.len();
+        // Fast path: a plain file root has no descendants, so flagging the slot
+        // is the whole job and the propagation pass (and its scratch) is
+        // skipped entirely.
+        let mut has_directory_root = false;
         for &root in roots {
             let slot = root as usize;
-            if slot >= self.flags.len() {
+            if slot >= slots {
                 continue;
             }
-            if self.flags[slot] & FLAG_DELETED != 0 {
-                memo[slot] = 2;
-                continue;
+            let flags = self.flags[slot];
+            if flags & FLAG_DIRECTORY != 0 {
+                has_directory_root = true;
             }
-            self.flags[slot] |= FLAG_DELETED;
-            self.live_count = self.live_count.saturating_sub(1);
-            memo[slot] = 2;
+            if flags & FLAG_DELETED == 0 {
+                self.flags[slot] = flags | FLAG_DELETED;
+                self.live_count = self.live_count.saturating_sub(1);
+            }
+        }
+        if !has_directory_root {
+            return;
+        }
+
+        // Two bits per slot (0 unknown / 1 alive / 2 deleted), packed into
+        // 64-bit words. The bitset holds `slots / 4` bytes at most and lives in
+        // the index, so a batch reuses it instead of allocating a full
+        // byte-per-slot memo on every deletion.
+        let words = (slots * 2).div_ceil(64);
+        self.delete_scratch.clear();
+        self.delete_scratch.resize(words, 0);
+        let scratch = &mut self.delete_scratch;
+
+        for &root in roots {
+            let slot = root as usize;
+            if slot < slots {
+                set_scratch_state(scratch, slot, STATE_DEAD);
+            }
         }
         let mut stack: Vec<u32> = Vec::new();
-        for position in 1..self.flags.len() {
-            if memo[position] != 0 {
+        for position in 1..slots {
+            if scratch_state(scratch, position) != 0 {
                 continue;
             }
             if self.flags[position] & FLAG_DELETED != 0 {
-                memo[position] = 2;
+                set_scratch_state(scratch, position, STATE_DEAD);
                 continue;
             }
             stack.clear();
             let mut current = position as u32;
             let resolved = loop {
                 let slot = current as usize;
-                if memo[slot] != 0 {
-                    break memo[slot];
+                let state = scratch_state(scratch, slot);
+                if state != 0 {
+                    break state;
                 }
                 if self.flags[slot] & FLAG_DELETED != 0 {
-                    break 2;
+                    break STATE_DEAD;
                 }
                 stack.push(current);
                 let parent = self.parents[slot];
-                if parent == u32::MAX || parent as usize == slot || parent as usize >= self.flags.len()
-                {
-                    break 1;
+                if parent == u32::MAX || parent as usize == slot || parent as usize >= slots {
+                    break STATE_ALIVE;
                 }
                 current = parent;
             };
             for &node in &stack {
-                memo[node as usize] = resolved;
+                set_scratch_state(scratch, node as usize, resolved);
             }
         }
-        for position in 1..self.flags.len() {
-            if memo[position] == 2 && self.flags[position] & FLAG_DELETED == 0 {
+        for position in 1..slots {
+            if scratch_state(scratch, position) == STATE_DEAD
+                && self.flags[position] & FLAG_DELETED == 0
+            {
                 self.flags[position] |= FLAG_DELETED;
                 self.live_count = self.live_count.saturating_sub(1);
             }
@@ -587,5 +665,80 @@ mod tests {
             .collect();
         assert_eq!(refs, vec![5, 10, 50, 90]);
         assert_eq!(index.lookup_ref(50).map(|idx| index.name(idx)), Some("b"));
+    }
+
+    #[test]
+    fn intern_ext_reuses_ids_for_case_variants() {
+        let mut index = Index::new("C");
+        let a = index.push_entry(10, 0, "one.TXT", 0, 0, 0);
+        let b = index.push_entry(11, 0, "two.txt", 0, 0, 0);
+        let c = index.push_entry(12, 0, "three.md", 0, 0, 0);
+        let d = index.push_entry(13, 0, "README", 0, 0, 0);
+        assert_eq!(index.ext_ids[a as usize], index.ext_ids[b as usize]);
+        assert_ne!(index.ext_ids[a as usize], index.ext_ids[c as usize]);
+        assert_eq!(index.ext_ids[d as usize], 0);
+        assert_eq!(index.ext_id("txt"), Some(index.ext_ids[a as usize]));
+        assert_eq!(index.ext_id("TXT"), None);
+        assert_eq!(index.ext_id(""), Some(0));
+    }
+
+    #[test]
+    fn file_only_deletes_skip_the_propagation_scratch() {
+        let mut index = Index::new("C");
+        let dir = index.push_entry(10, 0, "dir", ATTRIBUTE_DIRECTORY, 0, 0);
+        let a = index.push_entry(11, dir, "a.txt", 0, 1, 0);
+        let b = index.push_entry(12, dir, "b.txt", 0, 1, 0);
+        index.set_parent(dir, 0);
+        index.set_parent(a, dir);
+        index.set_parent(b, dir);
+        let before = index.live_count();
+        index.mark_many_deleted(&[a, b]);
+        assert!(!index.is_live(a));
+        assert!(!index.is_live(b));
+        assert!(index.is_live(dir));
+        assert_eq!(index.live_count(), before - 2);
+        assert!(index.delete_scratch.is_empty());
+    }
+
+    #[test]
+    fn directory_deletes_reuse_one_bounded_scratch_bitset() {
+        let mut index = Index::new("C");
+        let dir = index.push_entry(10, 0, "dir", ATTRIBUTE_DIRECTORY, 0, 0);
+        let child = index.push_entry(11, dir, "child", ATTRIBUTE_DIRECTORY, 0, 0);
+        let file = index.push_entry(12, child, "f.txt", 0, 1, 0);
+        index.set_parent(dir, 0);
+        index.set_parent(child, dir);
+        index.set_parent(file, child);
+        let before = index.live_count();
+        index.mark_many_deleted(&[dir]);
+        assert!(!index.is_live(child));
+        assert!(!index.is_live(file));
+        assert_eq!(index.live_count(), before - 3);
+        // Two bits per slot packed in words, never a byte per slot.
+        let words = (index.len() * 2).div_ceil(64);
+        assert_eq!(index.delete_scratch.len(), words);
+        assert!(index.delete_scratch.capacity() >= words);
+        // A second batch reuses the allocation instead of growing it.
+        let capacity = index.delete_scratch.capacity();
+        let other = index.push_entry(13, 0, "other", ATTRIBUTE_DIRECTORY, 0, 0);
+        index.set_parent(other, 0);
+        index.mark_many_deleted(&[other]);
+        assert_eq!(index.delete_scratch.capacity(), capacity);
+        assert_eq!(index.delete_scratch.len(), (index.len() * 2).div_ceil(64));
+    }
+
+    #[test]
+    fn per_entry_layout_matches_its_memory_budget() {
+        let mut index = Index::new("C");
+        for i in 0..32u64 {
+            index.push_entry(10 + i, 0, &format!("file{i}.txt"), 0, i * 10, i as i64);
+        }
+        let exts: usize = index.exts.iter().map(|ext| ext.len() + 16).sum();
+        let fixed = index.memory_bytes() as usize - index.names.len() - exts;
+        assert_eq!(fixed, index.len() * FIXED_BYTES_PER_ENTRY);
+        assert!(
+            FIXED_BYTES_PER_ENTRY <= FIXED_BYTES_BUDGET,
+            "per-entry layout grew past its 37-byte budget; review memory impact before raising it"
+        );
     }
 }

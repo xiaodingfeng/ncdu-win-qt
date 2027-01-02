@@ -20,9 +20,25 @@ export interface ChatMessage {
 }
 
 export interface AiChunk {
+  id: number;
   delta: string;
 }
 
+export interface AiDone {
+  id: number;
+}
+
 export interface AiError {
+  id: number;
   message: string;
+}
+
+/** Row shown in the AI dialog session sidebar (turns are loaded on demand). */
+export interface AiSessionSummary {
+  id: string;
+  title: string;
+  preview: string;
+  createdAt: number;
+  updatedAt: number;
+  turnCount: number;
 }

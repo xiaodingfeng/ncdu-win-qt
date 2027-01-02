@@ -180,11 +180,11 @@
   position: relative;
   flex: 0 0 auto;
   width: 178px;
-  min-height: 108px;
+  min-height: 84px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
+  gap: 3px;
+  padding: 9px 12px;
   scroll-snap-align: start;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -220,17 +220,31 @@
   text-overflow: ellipsis;
 }
 
+.snap-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .snap-card-time {
+  min-width: 0;
+  overflow: hidden;
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .snap-card-size {
+  flex: none;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-sec);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .snap-card-del {
@@ -259,7 +273,7 @@
   display: flex;
   gap: 4px;
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 .snap-pick {

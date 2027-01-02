@@ -204,6 +204,7 @@ pub(crate) fn subtree_totals(index: &Index) -> Vec<u64> {
 
 /// Builds the snapshot metadata and compact data from a resident index.
 pub(crate) fn summarize_index(index: &Index, id: String, label: String) -> (SnapshotMeta, SnapshotData) {
+    let _probe = crate::memprobe::span("snapshot.summarize");
     let n = index.len();
     let totals = subtree_totals(index);
     let total_bytes = totals.first().copied().unwrap_or(0);
@@ -215,6 +216,12 @@ pub(crate) fn summarize_index(index: &Index, id: String, label: String) -> (Snap
     let mut root_file_slots: Vec<(u32, u64)> = Vec::new();
     let mut ext_totals = vec![0u64; index.exts.len()];
     let mut categories = [0u64; CATEGORY_COUNT];
+    // Bucket each interned extension once instead of allocating per file.
+    let ext_categories: Vec<usize> = index
+        .exts
+        .iter()
+        .map(|ext| category_of_ext(ext))
+        .collect();
 
     for slot in 0..n {
         let idx = slot as u32;
@@ -243,8 +250,10 @@ pub(crate) fn summarize_index(index: &Index, id: String, label: String) -> (Snap
         if let Some(total) = ext_totals.get_mut(ext_id) {
             *total = total.saturating_add(size);
         }
-        let extension = index.exts.get(ext_id).map(String::as_str).unwrap_or("");
-        let category = category_of_ext(extension);
+        let category = ext_categories
+            .get(ext_id)
+            .copied()
+            .unwrap_or(CATEGORY_COUNT - 1);
         categories[category] = categories[category].saturating_add(size);
     }
 

@@ -28,6 +28,32 @@ const MAX_BATCHES: usize = 8;
 const METADATA_BUDGET: usize = 512;
 const ERROR_LOG_PERIOD: Duration = Duration::from_secs(300);
 
+/// Journal polling cadence. Fast while the volume is busy so the search panel
+/// updates quickly; backs off while idle so a quiet machine is not woken every
+/// two seconds; a hidden window polls even less often.
+const POLL_ACTIVE: Duration = Duration::from_secs(2);
+const POLL_IDLE_MAX: Duration = Duration::from_secs(10);
+const POLL_HIDDEN: Duration = Duration::from_secs(30);
+
+/// Delay before the next journal poll. `idle_polls` counts consecutive polls
+/// that saw no journal activity: 0 → 2 s, 1 → 4 s, 2 → 8 s, then capped.
+fn poll_delay(idle_polls: u32, hidden: bool) -> Duration {
+    if hidden {
+        return POLL_HIDDEN;
+    }
+    let factor = 1u32 << idle_polls.min(3);
+    POLL_ACTIVE.saturating_mul(factor).min(POLL_IDLE_MAX)
+}
+
+/// True while the main window is minimized or hidden.
+fn window_hidden(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .map(|window| {
+            window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true)
+        })
+        .unwrap_or(false)
+}
+
 pub(crate) fn start(app: AppHandle, volume: String, realtime: bool) {
     let store = app.state::<IndexStore>();
     store.stop_watcher(&volume);
@@ -89,10 +115,11 @@ fn run(app: AppHandle, volume: String, stop: Arc<AtomicBool>) {
     };
     let mut last_save = Instant::now();
     let mut dirty = false;
+    let mut idle_polls: u32 = 0;
     let mut query_errors = RateLimit::new();
     let mut read_errors = RateLimit::new();
     while !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(poll_delay(idle_polls, window_hidden(&app)));
         if stop.load(Ordering::Relaxed) {
             break;
         }
@@ -120,6 +147,7 @@ fn run(app: AppHandle, volume: String, stop: Arc<AtomicBool>) {
                 if query_errors.allow() {
                     log::warn!("[index] USN journal query failed: {err:?}");
                 }
+                idle_polls = idle_polls.saturating_add(1);
                 continue;
             }
         };
@@ -130,9 +158,12 @@ fn run(app: AppHandle, volume: String, stop: Arc<AtomicBool>) {
             return;
         }
         if journal.next_usn == next_usn {
-            // Nothing happened: one journal query per 2s, no read ioctl.
+            // Nothing happened: one journal query, no read ioctl. Back off
+            // until the next poll that actually sees activity.
+            idle_polls = idle_polls.saturating_add(1);
             continue;
         }
+        idle_polls = 0;
 
         let mut cursor = next_usn;
         let mut changes: Vec<mft::UsnChange> = Vec::new();
@@ -318,6 +349,16 @@ fn apply(handle: &Arc<RwLock<Index>>, changes: &[mft::UsnChange], next_usn: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_delay_backs_off_while_idle_and_when_hidden() {
+        assert_eq!(poll_delay(0, false), POLL_ACTIVE);
+        assert_eq!(poll_delay(1, false), Duration::from_secs(4));
+        assert_eq!(poll_delay(2, false), Duration::from_secs(8));
+        assert_eq!(poll_delay(3, false), POLL_IDLE_MAX);
+        assert_eq!(poll_delay(99, false), POLL_IDLE_MAX);
+        assert_eq!(poll_delay(0, true), POLL_HIDDEN);
+    }
 
     #[test]
     fn created_and_deleted_entries_are_applied() {

@@ -7,7 +7,6 @@ import StatusBar from "./StatusBar";
 import Treemap from "../components/Treemap";
 import LegendBar from "../components/LegendBar";
 import MovePathDialog from "../components/MovePathDialog";
-import AiDialog from "../components/AiDialog";
 import Breadcrumb from "../components/Breadcrumb";
 import PageHeader from "./PageHeader";
 import ContextMenu, { type MenuItem } from "../components/ContextMenu";
@@ -107,12 +106,12 @@ export default function ScanPage() {
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
   const [properties, setProperties] = useState<NodeEntry | null>(null);
   const [moveTarget, setMoveTarget] = useState<string[] | null>(null);
-  const [aiSession, setAiSession] = useState<{
-    open: boolean;
-    key: number;
-    subject: string;
-    prompt: string;
-  }>({ open: false, key: 0, subject: "", prompt: "" });
+
+  const openAiAnalysis = useCallback((subject: string, prompt: string) => {
+    window.dispatchEvent(
+      new CustomEvent("ncduwin:open-ai-analysis", { detail: { subject, prompt } }),
+    );
+  }, []);
 
   const skipHeavy = settings?.scan.skipHeavyDirs ?? true;
   const showFiles = settings?.scan.showFiles ?? true;
@@ -513,13 +512,7 @@ export default function ScanPage() {
       } else if (action === "toggle-files" && settings) {
         update({ scan: { ...settings.scan, showFiles: !settings.scan.showFiles } });
       } else if (action === "ai-analyze" && current) {
-        const prompt = buildAiPrompt(current);
-        setAiSession((previous) => ({
-          open: true,
-          key: previous.key + 1,
-          subject: current.name,
-          prompt,
-        }));
+        openAiAnalysis(current.name, buildAiPrompt(current));
       }
     };
     window.addEventListener("ncduwin:action", handler);
@@ -588,12 +581,7 @@ export default function ScanPage() {
         limit: 0,
         children: "",
       });
-      setAiSession((previous) => ({
-        open: true,
-        key: previous.key + 1,
-        subject: name,
-        prompt,
-      }));
+      openAiAnalysis(name, prompt);
     };
     const handleMove = (event: Event) => {
       const detail = (event as CustomEvent<{ paths?: string[] }>).detail;
@@ -836,13 +824,7 @@ export default function ScanPage() {
     const sources =
       selected.has(entry.path) && selected.size > 1 ? Array.from(selected) : [entry.path];
     const analyze = () => {
-      const prompt = buildAiPrompt(entry);
-      setAiSession((previous) => ({
-        open: true,
-        key: previous.key + 1,
-        subject: entry.name,
-        prompt,
-      }));
+      openAiAnalysis(entry.name, buildAiPrompt(entry));
     };
     const items: MenuItem[] = [];
     if (isDir(entry)) {
@@ -1188,18 +1170,6 @@ export default function ScanPage() {
           />
         )}
       </Fade>
-
-      <AiDialog
-        key={aiSession.key}
-        open={aiSession.open}
-        subject={aiSession.subject}
-        initialPrompt={aiSession.prompt}
-        onClose={() => setAiSession((previous) => ({ ...previous, open: false }))}
-        onConfigure={() => {
-          setAiSession((previous) => ({ ...previous, open: false }));
-          window.dispatchEvent(new CustomEvent("ncduwin:open-ai-settings"));
-        }}
-      />
 
       <Fade show={Boolean(confirm)}>
         {confirm && (

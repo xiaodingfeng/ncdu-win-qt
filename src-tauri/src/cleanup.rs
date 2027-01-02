@@ -270,15 +270,41 @@ fn is_under(pn: &str, base: &str) -> bool {
             || (pn.starts_with(base) && pn.as_bytes().get(base.len()) == Some(&b'/')))
 }
 
+/// Allocation-free "does normalized `path` contain `/<segment>/`?"
+fn contains_path_segment(path: &str, segment: &str) -> bool {
+    let bytes = path.as_bytes();
+    let seg = segment.as_bytes();
+    let mut cursor = 0usize;
+    while let Some(offset) = path[cursor..].find('/') {
+        let start = cursor + offset + 1;
+        let end = start + seg.len();
+        if end < bytes.len() && &bytes[start..end] == seg && bytes[end] == b'/' {
+            return true;
+        }
+        cursor = start;
+    }
+    false
+}
+
+/// ASCII-case-insensitive suffix test without building a lowercased copy.
+fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
+    let bytes = text.as_bytes();
+    let suffix = suffix.as_bytes();
+    bytes.len() >= suffix.len() && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
 fn classify_file_danger(path: &str, name: &str) -> DangerLevel {
-    let name_l = name.to_lowercase();
     let pn = normalize(Path::new(path));
     let bases = danger_bases();
 
-    for segment in ["documents", "desktop", "pictures", "videos", "music", "onedrive", "downloads"] {
-        if pn.contains(&format!("/{segment}/")) {
-            return DangerLevel::D;
-        }
+    const USER_SEGMENTS: [&str; 7] = [
+        "documents", "desktop", "pictures", "videos", "music", "onedrive", "downloads",
+    ];
+    if USER_SEGMENTS
+        .iter()
+        .any(|segment| contains_path_segment(&pn, segment))
+    {
+        return DangerLevel::D;
     }
     if is_under(&pn, &bases.win) {
         return DangerLevel::C;
@@ -288,18 +314,21 @@ fn classify_file_danger(path: &str, name: &str) -> DangerLevel {
             return DangerLevel::C;
         }
     }
-    if matches!(name_l.as_str(), "pagefile.sys" | "hiberfil.sys" | "swapfile.sys") {
+    if name.eq_ignore_ascii_case("pagefile.sys")
+        || name.eq_ignore_ascii_case("hiberfil.sys")
+        || name.eq_ignore_ascii_case("swapfile.sys")
+    {
         return DangerLevel::C;
     }
-    if name_l.ends_with(".tmp")
-        || name_l.ends_with(".cache")
-        || name_l.ends_with(".log")
-        || name_l.ends_with(".pyc")
+    if ends_with_ignore_ascii_case(name, ".tmp")
+        || ends_with_ignore_ascii_case(name, ".cache")
+        || ends_with_ignore_ascii_case(name, ".log")
+        || ends_with_ignore_ascii_case(name, ".pyc")
     {
         return DangerLevel::A;
     }
     for ext in [".zip", ".rar", ".7z", ".tar", ".tgz", ".iso", ".dmg", ".vhd", ".vhdx", ".vmdk", ".ova"] {
-        if name_l.ends_with(ext) {
+        if ends_with_ignore_ascii_case(name, ext) {
             return DangerLevel::B;
         }
     }
@@ -1076,6 +1105,7 @@ pub fn scan_cleanup(
     }
 
     std::thread::spawn(move || {
+        let _probe = crate::memprobe::span("cleanup.scan");
         let store = app.state::<CleanupStore>();
         let root_path = root_path.clone();
         let root_norm = normalize(&root_path);
@@ -1288,6 +1318,7 @@ pub fn scan_duplicates(app: AppHandle, store: State<'_, CleanupStore>) -> Result
     let root_norm = normalize(Path::new(&root));
 
     std::thread::spawn(move || {
+        let _probe = crate::memprobe::span("cleanup.duplicates");
         let mut buckets: HashMap<u64, Vec<NodeEntry>> = HashMap::new();
         let from_tree = app
             .state::<ScanStore>()

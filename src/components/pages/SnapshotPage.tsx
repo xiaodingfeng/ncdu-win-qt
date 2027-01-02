@@ -832,8 +832,10 @@ export default function SnapshotPage() {
                 <div className="snap-card-label" title={nameOf(meta)}>
                   {nameOf(meta)}
                 </div>
-                <div className="snap-card-time">{formatStamp(meta.createdAt)}</div>
-                <div className="snap-card-size">{formatSize(meta.totalBytes)}</div>
+                <div className="snap-card-meta">
+                  <span className="snap-card-time">{formatStamp(meta.createdAt)}</span>
+                  <span className="snap-card-size">{formatSize(meta.totalBytes)}</span>
+                </div>
                 <div className="snap-card-pick">
                   <button
                     className={`snap-pick ${isA ? "active" : ""}`}

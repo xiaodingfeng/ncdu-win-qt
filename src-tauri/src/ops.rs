@@ -147,25 +147,41 @@ pub(crate) fn empty_recycle_bin(drive_root: &str) -> bool {
 
 /// Removes entries that are already covered by a selected ancestor so the
 /// recycle operation does not process the same subtree twice.
+///
+/// Lowercased keys are sorted once (O(k log k)); kept keys that are still a
+/// string prefix of the current position stay on a small stack, so each entry
+/// is compared against one ancestor instead of every kept path.
 fn dedupe(paths: &[String]) -> Vec<String> {
-    let mut sorted: Vec<String> = paths
+    let mut entries: Vec<(String, &str)> = paths
         .iter()
-        .map(|path| path.trim().to_string())
+        .map(|path| path.trim())
         .filter(|path| !path.is_empty())
+        .map(|path| (path.to_lowercase(), path))
         .collect();
-    sorted.sort_by_key(|path| path.to_lowercase().len());
-    let mut result: Vec<String> = Vec::new();
-    for path in sorted {
-        let lower = path.to_lowercase();
-        let covered = result.iter().any(|parent| {
-            let parent_lower = parent.to_lowercase();
-            lower == parent_lower
-                || lower.starts_with(&format!("{parent_lower}\\"))
-                || lower.starts_with(&format!("{parent_lower}/"))
-        });
-        if !covered {
-            result.push(path);
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut result: Vec<String> = Vec::with_capacity(entries.len());
+    // Kept keys that are prefixes of the current scan position; never nested
+    // under each other with a separator, so at most a handful in practice.
+    let mut stack: Vec<String> = Vec::new();
+    for (lower, original) in entries {
+        while let Some(top) = stack.last() {
+            if lower.starts_with(top.as_str()) {
+                break;
+            }
+            stack.pop();
         }
+        let covered = match stack.last() {
+            Some(top) if lower == *top => true,
+            Some(top) => {
+                lower.len() > top.len() && matches!(lower.as_bytes()[top.len()], b'\\' | b'/')
+            }
+            None => false,
+        };
+        if covered {
+            continue;
+        }
+        stack.push(lower);
+        result.push(original.to_string());
     }
     result
 }
@@ -319,24 +335,28 @@ pub struct DirItem {
 /// First `limit` children of a folder, largest first. Used by the cleanup
 /// details dialog the same way the Qt panel's "view contents" does.
 #[tauri::command]
-pub fn list_dir(path: String, limit: Option<usize>) -> Result<Vec<DirItem>, String> {
-    let limit = limit.unwrap_or(50);
-    let entries = std::fs::read_dir(&path).map_err(|err| err.to_string())?;
-    let mut items: Vec<DirItem> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
-            Some(DirItem {
-                name: entry.file_name().to_string_lossy().into_owned(),
-                path: entry.path().to_string_lossy().into_owned(),
-                size: meta.len(),
-                is_dir: meta.is_dir(),
+pub async fn list_dir(path: String, limit: Option<usize>) -> Result<Vec<DirItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<DirItem>, String> {
+        let limit = limit.unwrap_or(50);
+        let entries = std::fs::read_dir(&path).map_err(|err| err.to_string())?;
+        let mut items: Vec<DirItem> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let meta = entry.metadata().ok()?;
+                Some(DirItem {
+                    name: entry.file_name().to_string_lossy().into_owned(),
+                    path: entry.path().to_string_lossy().into_owned(),
+                    size: meta.len(),
+                    is_dir: meta.is_dir(),
+                })
             })
-        })
-        .collect();
-    items.sort_by(|a, b| b.size.cmp(&a.size));
-    items.truncate(limit);
-    Ok(items)
+            .collect();
+        items.sort_by(|a, b| b.size.cmp(&a.size));
+        items.truncate(limit);
+        Ok(items)
+    })
+    .await
+    .map_err(|err| format!("list_dir task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -432,13 +452,44 @@ pub fn file_times(path: String) -> Result<FileTimes, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::select_switch;
+    use super::{dedupe, select_switch};
 
     #[test]
     fn select_switch_quotes_paths_with_spaces() {
         assert_eq!(
             select_switch(r"D:\c-remove\WPS Office\addons\file.ini"),
             "/select,\"D:\\c-remove\\WPS Office\\addons\\file.ini\""
+        );
+    }
+
+    #[test]
+    fn dedupe_drops_duplicates_and_nested_paths() {
+        let paths: Vec<String> = [
+            r"C:\Users\a\docs",
+            r"c:\users\A\docs\file.txt",
+            r"C:\Users\a\docs",
+            r"C:\Users\a\docs2",
+            r"C:\Data\b",
+            r"c:\data\b\c",
+            r"C:\Split",
+            r"c:\split/child",
+            r"D:\x\y",
+            r"  ",
+        ]
+        .iter()
+        .map(|value| value.to_string())
+        .collect();
+        let mut kept = dedupe(&paths);
+        kept.sort();
+        assert_eq!(
+            kept,
+            vec![
+                r"C:\Data\b".to_string(),
+                r"C:\Split".to_string(),
+                r"C:\Users\a\docs".to_string(),
+                r"C:\Users\a\docs2".to_string(),
+                r"D:\x\y".to_string(),
+            ]
         );
     }
 }

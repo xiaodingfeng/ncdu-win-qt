@@ -405,6 +405,10 @@ fn run_build(
     max_entries: u32,
     mode: BuildMode,
 ) {
+    // Covers the whole build: MFT read, packing, snapshot write and install.
+    // The probe used to sit in `builder::build`, which missed the raw MFT read
+    // and made a full-volume build look ~20x cheaper than it is.
+    let _probe = crate::memprobe::span("index.build");
     let started = Instant::now();
     let root = PathBuf::from(volume_root(&volume));
     let ntfs = mft::is_ntfs_volume(&root);
@@ -1031,6 +1035,7 @@ fn run_search(
     app: AppHandle,
     request: search_query::SearchRequest,
 ) -> Result<search_query::SearchResponse, String> {
+    let _probe = crate::memprobe::span("index.search");
     let started = Instant::now();
     let store = app.state::<IndexStore>();
     let (sequence, token) = store.begin_search();
@@ -1190,7 +1195,16 @@ pub async fn index_search(
 }
 
 #[tauri::command]
-pub fn index_diagnose(app: AppHandle, path: String) -> Result<IndexDiagnosis, String> {
+pub async fn index_diagnose(app: AppHandle, path: String) -> Result<IndexDiagnosis, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _probe = crate::memprobe::span("index.diagnose");
+        diagnose_blocking(app, path)
+    })
+    .await
+    .map_err(|err| format!("diagnose task failed: {err}"))?
+}
+
+fn diagnose_blocking(app: AppHandle, path: String) -> Result<IndexDiagnosis, String> {
     let target = PathBuf::from(&path);
     let name = target
         .file_name()
