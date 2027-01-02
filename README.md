@@ -5,7 +5,7 @@
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app)
 [![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev)
 [![Platform: Windows](https://img.shields.io/badge/platform-windows-lightgrey.svg)](#运行环境)
-[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-3.0.3-blue.svg)](#)
 
 **[English](README_EN.md)** | **[中文](README.md)**
 
@@ -20,6 +20,7 @@ NcduWin 用 Rust 直接读取 NTFS 文件索引，配合 React 19 + Tauri 2 的�
 - **磁盘总览** — 打开即见各磁盘容量、索引状态、文件类型分布、空间占用排行与清理建议。
 - **极速空间分析** — 直读 NTFS MFT，大容量磁盘也能快速完成；文件列表与矩形树图联动，快速定位空间占用。
 - **全盘搜索** — Everything 风格即时搜索，支持 `ext:`、`size:`、`path:`、`dm:` 过滤与 `*` 通配、`|` 或、`!` 非语法，附带搜索历史与书签。
+- **空间变化** — 按磁盘保存空间快照，对比任意两个时间点，看清目录与文件类型的增减涨落。
 - **智能清理** — 临时文件、大文件、重复文件一次体检；S/A/B/C/D 五级安全分级，支持移入回收站或永久删除，删除前二次确认。
 - **空间迁移** — 12 个系统文件夹与软件数据目录可整体搬到其他盘，原位置自动建立目录联接，软件照常使用，随时可还原。
 - **系统维护** — Windows 更新开关与防篡改修复、断网急救、DNS 与商店缓存清理，全程后台静默执行。
@@ -65,7 +66,7 @@ NcduWin 用 Rust 直接读取 NTFS 文件索引，配合 React 19 + Tauri 2 的�
 ### 下载安装
 
 1. 前往 [Releases](../../releases) 页面。
-2. 下载安装包 `NcduWin_3.0.0_x64-setup.exe`，或便携包 `NcduWin_3.0.0_x64-portable.zip`。
+2. 下载安装包 `NcduWin_3.0.3_x64-setup.exe`，或便携包 `NcduWin_3.0.3_x64-portable.zip`。
 3. 安装包按提示完成安装；便携包解压到任意目录后直接运行 `NcduWin.exe`，无需安装。
 
 ### 运行环境
@@ -92,8 +93,8 @@ npm run tauri build    # 生成安装包与可执行文件
 
 也可以直接双击根目录的 `package.bat` 一键打包，产物位于：
 
-- 安装包：`src-tauri/target/release/bundle/nsis/NcduWin_3.0.0_x64-setup.exe`
-- 便携包：`src-tauri/target/release/bundle/portable/NcduWin_3.0.0_x64-portable.zip`
+- 安装包：`src-tauri/target/release/bundle/nsis/NcduWin_3.0.3_x64-setup.exe`
+- 便携包：`src-tauri/target/release/bundle/portable/NcduWin_3.0.3_x64-portable.zip`
 
 ### 版本与发布配置
 

@@ -5,7 +5,7 @@
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app)
 [![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev)
 [![Platform: Windows](https://img.shields.io/badge/platform-windows-lightgrey.svg)](#requirements)
-[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-3.0.3-blue.svg)](#)
 
 **[English](README_EN.md)** | **[中文](README.md)**
 
@@ -20,6 +20,7 @@ NcduWin reads the NTFS file index directly in Rust, paired with a clean React 19
 - **Disk overview** — Capacity, index status, file-type distribution, top folders and cleanup suggestions, right on launch.
 - **Fast space analysis** — Reads the NTFS MFT directly for quick completion even on large drives; a file list and treemap work together to locate space usage.
 - **Whole-disk search** — Everything-style instant search with `ext:`, `size:`, `path:` and `dm:` filters, `*` wildcards, `|` OR and `!` NOT syntax, plus history and bookmarks.
+- **Space changes** — Save per-disk space snapshots and compare any two points in time to see how folders and file types grew or shrank.
 - **Smart cleanup** — One checkup covers temp files, large files and duplicates; S/A/B/C/D safety levels, Recycle Bin or permanent delete, always with a second confirmation.
 - **Space relocation** — Move 12 system folders and app data folders to another disk; a junction stays behind so software keeps working, and everything can be restored.
 - **System maintenance** — Windows Update toggle with tamper repair, network first aid, DNS and Store cache cleanup, all running silently in the background.
@@ -65,7 +66,7 @@ NcduWin reads the NTFS file index directly in Rust, paired with a clean React 19
 ### Download the release
 
 1. Go to the [Releases](../../releases) page.
-2. Download `NcduWin_3.0.0_x64-setup.exe` or the portable `NcduWin_3.0.0_x64-portable.zip`.
+2. Download `NcduWin_3.0.3_x64-setup.exe` or the portable `NcduWin_3.0.3_x64-portable.zip`.
 3. Run the installer and follow the prompts, or unzip the portable package and run `NcduWin.exe` — no installation required.
 
 ### Requirements
@@ -92,8 +93,8 @@ npm run tauri build    # build installer and executable
 
 You can also double-click `package.bat` in the repository root to package everything in one step. Outputs:
 
-- Installer: `src-tauri/target/release/bundle/nsis/NcduWin_3.0.0_x64-setup.exe`
-- Portable: `src-tauri/target/release/bundle/portable/NcduWin_3.0.0_x64-portable.zip`
+- Installer: `src-tauri/target/release/bundle/nsis/NcduWin_3.0.3_x64-setup.exe`
+- Portable: `src-tauri/target/release/bundle/portable/NcduWin_3.0.3_x64-portable.zip`
 
 ### Version and release configuration
 
