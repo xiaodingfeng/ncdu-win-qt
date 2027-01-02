@@ -1,0 +1,916 @@
+/* ==========================================================================
+   Space-change ("空间变化") page.
+   Colours come from the runtime theme palette so every skin and theme works.
+   Red means growth/occupancy increase, green means release (Chinese convention).
+   ========================================================================== */
+
+.snap-page {
+  --snap-up: var(--danger);
+  --snap-down: var(--success);
+  --snap-up-soft: color-mix(in srgb, var(--snap-up) 12%, transparent);
+  --snap-down-soft: color-mix(in srgb, var(--snap-down) 12%, transparent);
+  gap: 12px;
+}
+
+.snap-page .cleanup-drives {
+  gap: 6px;
+}
+
+/* --- Single-row toolbar ---------------------------------------------------- */
+
+.snap-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(30, 42, 58, 0.04);
+}
+
+.snap-toolbar-title {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.snap-note {
+  flex: 1;
+  min-width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.snap-note::placeholder {
+  color: var(--text-muted);
+}
+
+.snap-note:focus {
+  background: var(--surface);
+  border-color: var(--primary);
+}
+
+.snap-note:disabled {
+  opacity: 0.6;
+}
+
+.snap-save {
+  flex: none;
+  height: 32px;
+  min-width: 136px;
+}
+
+.snap-clear {
+  flex: none;
+  height: 32px;
+  color: var(--text-sec);
+  border-color: var(--border);
+}
+
+.snap-clear:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--snap-up-soft);
+}
+
+.snap-clear:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* --- Index hint / errors ---------------------------------------------------- */
+
+.snap-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  color: var(--text-sec);
+  border: 1px solid color-mix(in srgb, var(--warning) 42%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+}
+
+.snap-banner.busy {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.snap-banner-text {
+  min-width: 0;
+}
+
+.snap-banner .btn {
+  flex: none;
+  margin-left: auto;
+  height: 28px;
+}
+
+.snap-banner-meta {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.snap-error {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 10px;
+  background: var(--snap-up-soft);
+  word-break: break-word;
+}
+
+.snap-error span {
+  flex: 1;
+  min-width: 0;
+}
+
+.snap-error-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.snap-error-close:hover {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+/* --- Snapshot strip --------------------------------------------------------- */
+
+.snap-strip {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  padding: 3px 3px 9px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+
+.snap-card {
+  position: relative;
+  flex: 0 0 auto;
+  width: 178px;
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  scroll-snap-align: start;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(30, 42, 58, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.snap-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+
+/* A = light single outline; B = double-line outline. */
+.snap-card.is-a {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
+
+.snap-card.is-b {
+  border-color: var(--primary);
+  background: var(--surface);
+  outline: 1px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.snap-card-label {
+  padding-right: 18px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snap-card-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-card-size {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-sec);
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-card-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.snap-card-del:hover {
+  color: var(--danger);
+  background: var(--snap-up-soft);
+}
+
+.snap-card-pick {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.snap-pick {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  color: var(--text-sec);
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.snap-pick:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.snap-pick.active {
+  font-weight: 600;
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.snap-empty {
+  flex: none;
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* --- Overview bar ----------------------------------------------------------- */
+
+.snap-overview {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(30, 42, 58, 0.04);
+}
+
+.snap-overview-placeholder {
+  align-items: center;
+  justify-content: center;
+  min-height: 88px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.snap-overview-top {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.snap-net {
+  min-width: 136px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 22px;
+  border-right: 1px solid var(--border-light);
+}
+
+.snap-net-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.snap-net-value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-net-value.up {
+  color: var(--snap-up);
+}
+
+.snap-net-value.down {
+  color: var(--snap-down);
+}
+
+.snap-net-value.flat {
+  color: var(--text);
+}
+
+.snap-metrics {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+
+.snap-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 78px;
+}
+
+.snap-metric span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.snap-metric strong {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-metric.up strong {
+  color: var(--snap-up);
+}
+
+.snap-metric.down strong {
+  color: var(--snap-down);
+}
+
+.snap-overview-bottom {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.snap-ab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-sec);
+}
+
+.snap-ab-tag {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 5px;
+}
+
+.snap-ab-tag.a {
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+}
+
+.snap-ab-tag.b {
+  color: #ffffff;
+  background: var(--primary);
+  border: 1px solid var(--primary);
+}
+
+.snap-ab-name {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.snap-ab-arrow {
+  color: var(--text-muted);
+}
+
+.snap-ratio {
+  flex: 1;
+  min-width: 140px;
+  height: 8px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-alt);
+}
+
+.snap-ratio-up {
+  height: 100%;
+  background: var(--snap-up);
+}
+
+.snap-ratio-down {
+  height: 100%;
+  background: var(--snap-down);
+}
+
+.snap-ratio-flat {
+  width: 100%;
+  height: 100%;
+  background: var(--surface-deep);
+}
+
+/* --- Dual change tables ----------------------------------------------------- */
+
+.snap-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.snap-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(30, 42, 58, 0.04);
+}
+
+.snap-dirs {
+  flex: 1.65 1 0;
+}
+
+.snap-exts {
+  flex: 1 1 0;
+}
+
+.snap-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.snap-panel-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.snap-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.snap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-sec);
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.snap-chip em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-chip:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.snap-chip.active {
+  font-weight: 600;
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.snap-chip.active em {
+  color: var(--primary-hover);
+}
+
+/* --- Directory drill-down --------------------------------------------------- */
+
+.snap-drill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--surface-alt) 55%, var(--surface));
+}
+
+.snap-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.snap-crumb {
+  max-width: 170px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--text-sec);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.snap-crumb:hover:not(:disabled) {
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+}
+
+.snap-crumb.current {
+  font-weight: 700;
+  color: var(--text);
+  cursor: default;
+}
+
+.snap-crumb:disabled {
+  cursor: default;
+}
+
+.snap-crumb-sep {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.snap-drill-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.snap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) 122px 84px 78px 42px;
+  align-items: center;
+  gap: 8px;
+}
+
+.snap-exts .snap-row {
+  grid-template-columns: minmax(0, 1fr) 108px 58px 68px;
+}
+
+.snap-table-head {
+  padding: 8px 14px 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.snap-rows {
+  padding: 0 14px;
+}
+
+.snap-rows .snap-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--border-light);
+}
+
+.snap-rows .snap-row:first-child {
+  border-top: 0;
+}
+
+/* Every change row (directory or file) opens Explorer on double-click. */
+.snap-rows .snap-row-dbl {
+  cursor: default;
+  transition: background 0.12s ease;
+}
+
+.snap-rows .snap-row-dbl:hover {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+/* Compact icon button that drills into a directory. */
+.snap-drill-btn {
+  flex: none;
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  padding: 0;
+  color: var(--text-sec);
+  background: var(--surface-alt);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.snap-drill-btn:hover,
+.snap-drill-btn:focus-visible {
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  outline: none;
+}
+
+.snap-entry-icon {
+  flex: none;
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  color: var(--text-muted);
+}
+
+.snap-entry-icon.file {
+  color: color-mix(in srgb, var(--text-muted) 82%, var(--primary));
+}
+
+.snap-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* Path/name text keeps its own baseline while the whole block is centered
+   against the 20px folder icon or drill button, so both share one line. */
+.snap-path-text {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.snap-path-parent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.snap-path-leaf {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.snap-ext-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snap-ba {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-meter {
+  position: relative;
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-alt);
+}
+
+.snap-meter::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  transform: translateX(-0.5px);
+}
+
+.snap-meter-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+
+.snap-meter-fill.up {
+  background: var(--snap-up);
+}
+
+.snap-meter-fill.down {
+  background: var(--snap-down);
+}
+
+.snap-delta {
+  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.snap-delta.up {
+  color: var(--snap-up);
+}
+
+.snap-delta.down {
+  color: var(--snap-down);
+}
+
+.snap-right {
+  text-align: right;
+}
+
+.snap-kind {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+
+.snap-kind.up {
+  color: var(--snap-up);
+  background: var(--snap-up-soft);
+}
+
+.snap-kind.down {
+  color: var(--snap-down);
+  background: var(--snap-down-soft);
+}
+
+.snap-empty-line {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.snap-more {
+  margin: 2px 14px 10px;
+  height: 28px;
+  font-size: 11.5px;
+  color: var(--text-sec);
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.snap-more:hover {
+  color: var(--primary-hover);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+/* --- Responsive ------------------------------------------------------------- */
+
+@media (max-width: 1080px) {
+  .snap-columns {
+    flex-direction: column;
+  }
+
+  .snap-dirs,
+  .snap-exts {
+    flex: none;
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .snap-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .snap-toolbar-title {
+    width: 100%;
+  }
+
+  .snap-dirs .snap-row {
+    grid-template-columns: minmax(0, 1fr) 78px 42px;
+  }
+
+  .snap-exts .snap-row {
+    grid-template-columns: minmax(0, 1fr) 78px;
+  }
+
+  .snap-ba,
+  .snap-meter,
+  .snap-col-ba,
+  .snap-col-meter {
+    display: none;
+  }
+
+  .snap-overview-top {
+    gap: 12px;
+  }
+
+  .snap-net {
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .snap-card {
+    width: 166px;
+  }
+}

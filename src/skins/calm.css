@@ -464,3 +464,16 @@ body {
   background: var(--scrollbar-thumb);
   border-radius: 0;
 }
+
+/* Navigation "NEW" badge sits inline after the row label. */
+.curtain-row-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.curtain-row-label .nav-badge {
+  background: var(--primary);
+  color: #ffffff;
+}

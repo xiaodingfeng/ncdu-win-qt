@@ -2130,6 +2130,7 @@ name = "ncduwin"
 version = "3.0.2"
 dependencies = [
  "bytemuck",
+ "flate2",
  "futures-util",
  "keyring",
  "log",

@@ -8,6 +8,7 @@ import MenuBar from "./components/MenuBar";
 import Sidebar, { type NavId } from "./components/Sidebar";
 import OverviewPage from "./components/overview/OverviewPage";
 import SearchPage from "./components/pages/SearchPage";
+import SnapshotPage from "./components/pages/SnapshotPage";
 import CleanupPage from "./components/pages/CleanupPage";
 import MigratePage from "./components/pages/MigratePage";
 import SysoptPage from "./components/pages/SysoptPage";
@@ -61,7 +62,7 @@ export default function App() {
   // survive navigation. Inactive pages are only reclaimed under memory
   // pressure (see the monitor below).
   const [mountedPages, setMountedPages] = useState<Set<NavId>>(
-    () => new Set<NavId>(["overview", "scan", "search", "cleanup", "migrate", "sysopt"]),
+    () => new Set<NavId>(["overview", "scan", "snapshot", "search", "cleanup", "migrate", "sysopt"]),
   );
 
   const openPage = (id: NavId) => {
@@ -251,6 +252,11 @@ export default function App() {
           {mountedPages.has("scan") && (
             <div className={`page-slot ${page === "scan" ? "active" : ""}`}>
               <ScanPage />
+            </div>
+          )}
+          {mountedPages.has("snapshot") && (
+            <div className={`page-slot ${page === "snapshot" ? "active" : ""}`}>
+              <SnapshotPage />
             </div>
           )}
           {mountedPages.has("search") && (

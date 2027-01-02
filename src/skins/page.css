@@ -386,3 +386,22 @@ body {
   border-radius: 999px;
   border: 2px solid var(--bg);
 }
+
+/* Navigation badge: corner dot on edge tabs, right-aligned pill in the index. */
+.skin-tabs .sidebar-item {
+  position: relative;
+}
+
+.skin-tabs .nav-badge-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.pager-index-row .nav-badge {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: 9px;
+  color: #ffffff;
+  letter-spacing: 0.05em;
+}

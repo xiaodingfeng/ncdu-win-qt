@@ -48,7 +48,7 @@ const DATA: &[&str] = &[".csv", ".tsv", ".db", ".sqlite", ".sqlite3", ".mdb", ".
 
 /// Extension bucket for a file type. Mirrors `src/lib/fileType.ts` so the home
 /// page and the space-analysis list always agree.
-fn category_of_ext(extension: &str) -> usize {
+pub(crate) fn category_of_ext(extension: &str) -> usize {
     let ext = extension.to_ascii_lowercase();
     let dotted = format!(".{ext}");
     let matches = |list: &[&str]| list.contains(&dotted.as_str());

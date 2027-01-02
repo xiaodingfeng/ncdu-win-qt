@@ -416,3 +416,17 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
+
+/* Navigation "NEW" badge sits inline after the row label. */
+.console-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.console-row-label .nav-badge {
+  height: 14px;
+  padding: 0 4px;
+  font-size: 8px;
+}

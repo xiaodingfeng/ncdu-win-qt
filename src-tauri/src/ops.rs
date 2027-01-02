@@ -359,6 +359,32 @@ pub fn open_path(path: String) -> Result<(), String> {
     }
 }
 
+/// Opens an existing directory in Explorer (double-click on snapshot folders).
+#[tauri::command]
+pub fn open_directory(path: String) -> Result<(), String> {
+    let meta = std::fs::metadata(&path)
+        .map_err(|err| format!("path is no longer available: {path} ({err})"))?;
+    if !meta.is_dir() {
+        return Err(format!("not a directory: {path}"));
+    }
+    let target = wide(OsStr::new(&path));
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if result as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!("cannot open: {path}"))
+    }
+}
+
 #[tauri::command]
 pub fn reveal_path(path: String) -> Result<(), String> {
     if !Path::new(&path).exists() {

@@ -367,3 +367,24 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
+
+/* Navigation "NEW" badge sits inline after the card label. */
+.deck-card-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.deck-card-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deck-card .nav-badge {
+  height: 15px;
+  padding: 0 4px;
+  font-size: 8px;
+}

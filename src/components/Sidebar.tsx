@@ -9,7 +9,7 @@ import {
 import { useI18n } from "../context/I18nContext";
 import type { SkinId } from "../skins";
 
-export type NavId = "overview" | "scan" | "search" | "cleanup" | "migrate" | "sysopt";
+export type NavId = "overview" | "scan" | "snapshot" | "search" | "cleanup" | "migrate" | "sysopt";
 
 interface Props {
   active: NavId;
@@ -46,6 +46,16 @@ function IconDonut() {
     <svg {...base(18)}>
       <circle cx="12" cy="12" r="7.8" />
       <circle cx="12" cy="12" r="3.2" />
+    </svg>
+  );
+}
+
+function IconHistory() {
+  return (
+    <svg {...base(18)}>
+      <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+      <path d="M4 4.5V9h4.5" />
+      <path d="M12 8v4l2.6 1.6" />
     </svg>
   );
 }
@@ -136,14 +146,19 @@ function BrandGlyph() {
   );
 }
 
-const NAV_ITEMS: { id: NavId; icon: () => ReactElement; labelKey: string }[] = [
+const NAV_ITEMS: { id: NavId; icon: () => ReactElement; labelKey: string; badge?: string }[] = [
   { id: "overview", icon: IconDashboard, labelKey: "nav.overview" },
   { id: "scan", icon: IconDonut, labelKey: "nav.scan" },
+  { id: "snapshot", icon: IconHistory, labelKey: "nav.snapshot", badge: "NEW" },
   { id: "search", icon: IconSearch, labelKey: "nav.search" },
   { id: "cleanup", icon: IconSparkles, labelKey: "nav.cleanup" },
   { id: "migrate", icon: IconTransfer, labelKey: "nav.migrate" },
   { id: "sysopt", icon: IconSliders, labelKey: "nav.sysopt" },
 ];
+
+function NavBadge({ text }: { text: string }) {
+  return <span className="nav-badge">{text}</span>;
+}
 
 const STORAGE_KEY = "ncduwin.sidebar.collapsed";
 
@@ -221,6 +236,7 @@ function RailNav({ active, onSelect, collapsible }: Omit<Props, "skin">) {
                 <Icon />
               </span>
               <span className="sidebar-item-label">{t(item.labelKey)}</span>
+              {item.badge && <NavBadge text={item.badge} />}
             </button>
           );
         })}
@@ -341,7 +357,10 @@ function CurtainNav({ active, onSelect }: Omit<Props, "skin">) {
                     <span className="curtain-row-icon">
                       <Icon />
                     </span>
-                    <span className="curtain-row-label">{t(item.labelKey)}</span>
+                    <span className="curtain-row-label">
+                      {t(item.labelKey)}
+                      {item.badge && <NavBadge text={item.badge} />}
+                    </span>
                     <span className="curtain-row-mark" aria-hidden />
                   </button>
                 );
@@ -378,6 +397,7 @@ function TabsNav({ active, onSelect }: Omit<Props, "skin">) {
                 <Icon />
               </span>
               <span className="sidebar-item-label">{t(item.labelKey)}</span>
+              {item.badge && <span className="nav-badge-dot" aria-hidden />}
             </button>
           );
         })}
@@ -441,7 +461,10 @@ function ConsoleNav({ active, onSelect }: Omit<Props, "skin">) {
                   onClick={() => choose(item.id)}
                 >
                   <span className="console-row-no">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="console-row-label">{t(item.labelKey)}</span>
+                  <span className="console-row-label">
+                    {t(item.labelKey)}
+                    {item.badge && <NavBadge text={item.badge} />}
+                  </span>
                 </button>
               );
             })}
@@ -535,6 +558,7 @@ function PagerNav({ active, onSelect }: Omit<Props, "skin">) {
             >
               <span>{String(NAV_ITEMS.findIndex((entry) => entry.id === item.id) + 1).padStart(2, "0")}</span>
               {t(item.labelKey)}
+              {item.badge && <NavBadge text={item.badge} />}
             </button>
           ))}
         </div>
@@ -591,7 +615,10 @@ function DeckNav({ active, onSelect }: Omit<Props, "skin">) {
               <span className="deck-card-icon">
                 <Icon />
               </span>
-              <span className="deck-card-label">{t(item.labelKey)}</span>
+              <span className="deck-card-label">
+                <span className="deck-card-text">{t(item.labelKey)}</span>
+                {item.badge && <NavBadge text={item.badge} />}
+              </span>
             </button>
           );
         })}

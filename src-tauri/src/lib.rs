@@ -13,6 +13,7 @@ mod ops;
 mod overview;
 mod scan;
 mod settings;
+mod snapshot;
 mod sysopt;
 
 use tauri::Manager;
@@ -147,6 +148,7 @@ pub fn run() {
             scan::release_scan,
             ops::delete_paths,
             ops::open_path,
+            ops::open_directory,
             ops::reveal_path,
             ops::file_times,
             ops::list_dir,
@@ -198,7 +200,13 @@ pub fn run() {
             overview::overview_get_directory_top,
             overview::overview_get_treemap,
             overview::overview_get_history,
-            overview::overview_refresh_stats
+            overview::overview_refresh_stats,
+            snapshot::snapshot_take,
+            snapshot::snapshot_list,
+            snapshot::snapshot_compare,
+            snapshot::snapshot_children,
+            snapshot::snapshot_delete,
+            snapshot::snapshot_delete_all
         ])
         .run(tauri::generate_context!())
         .expect("error while running NcduWin");

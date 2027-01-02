@@ -136,6 +136,56 @@
   transition: opacity 0.18s ease, max-width 0.22s ease;
 }
 
+/* "NEW" pill shown next to a freshly added navigation entry. */
+.nav-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: var(--danger);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+  animation: nav-badge-pop 0.32s ease both;
+}
+
+@keyframes nav-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sidebar-item .nav-badge {
+  margin-left: auto;
+}
+
+.sidebar.collapsed .nav-badge,
+.sidebar.collapsed .nav-badge-dot {
+  display: none;
+}
+
+.nav-badge-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 .sidebar-spacer {
   flex: 1;
 }

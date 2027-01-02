@@ -31,6 +31,10 @@ export function openPath(path: string): Promise<void> {
   return invoke("open_path", { path });
 }
 
+export function openDirectory(path: string): Promise<void> {
+  return invoke("open_directory", { path });
+}
+
 export function revealPath(path: string): Promise<void> {
   return invoke("reveal_path", { path });
 }
